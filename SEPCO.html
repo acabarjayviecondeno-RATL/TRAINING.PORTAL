@@ -2491,7 +2491,7 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                     <label for="monthlyPlanTrainerFilter">Trainer:</label>
                     <select id="monthlyPlanTrainerFilter" class="filter-input" onchange="onMonthlyPlanViewChange()"><option value="all">All trainers</option></select>
                     <label for="monthlyPlanCatFilter">Category:</label>
-                    <select id="monthlyPlanCatFilter" class="filter-input" onchange="onMonthlyPlanViewChange()"><option value="all">All Categories</option><option value="CONTENT">CONTENT</option><option value="TASK">TASK</option><option value="TRAINING">TRAINING</option></select>
+                    <select id="monthlyPlanCatFilter" class="filter-input" onchange="onMonthlyPlanViewChange()"><option value="all">All Categories</option><option value="CONTENT">CONTENT</option><option value="TASK">TASK</option><option value="TRAINING">TRAINING</option><option value="OTHERS">OTHERS</option></select>
                     <label for="monthlyPlanStatusFilter">Show:</label>
                     <select id="monthlyPlanStatusFilter" class="filter-input" onchange="onMonthlyPlanViewChange()">
                         <option value="all">All plan lines</option>
@@ -4339,8 +4339,7 @@ function mpApprovalCell(slots) {
                 const u = users[k];
                 if (!u.monthText) { const mt = String(mk || '').trim(); u.monthText = /^\d{4}-\d{2}/.test(mt) ? monthLabel : mt.toUpperCase(); }
                 const pair = sepcoNormalizeCatPair(r);
-                if (pair.cat === 'OTHERS') return;   // OTHERS is not part of the Monthly Plan view
-                const nc = sepcoNormCat2(pair.cat2) || String(pair.cat2 || '').toLowerCase();
+                                const nc = sepcoNormCat2(pair.cat2) || String(pair.cat2 || '').toLowerCase();
                 let line = u.lines.find(l => l.bucket === pair.cat && l.norm === nc);
                 if (!line) { line = { bucket: pair.cat, cat2: pair.cat2, norm: nc, target: 0, actual: 0, planMins: 0, actualMins: 0, pendingMins: 0, noTimeRows: 0, titles: [], parts: [], seen: {} }; u.lines.push(line); }
                 line.target += Math.round(f);
@@ -4377,8 +4376,7 @@ function mpApprovalCell(slots) {
                 const noTime = isNaN(mins);
                 if (noTime) mins = 0;
                 const pair = sepcoNormalizeCatPair(t);
-                if (pair.cat === 'OTHERS') return;   // OTHERS actuals are not shown here
-                const isContent = pair.cat === 'CONTENT';
+                                const isContent = pair.cat === 'CONTENT';
                 const cands = [pair.cat2, sepcoGetVal(t, ['CATEGORY 2', 'Category 2']), sepcoGetVal(t, ['CATEGORY', 'Category'])];
                 const approved = !isContent || sepcoIsContentApproved(title, sepcoGetVal(t, ['APPROVAL DATE', 'Approval Date']), approvedByUser[uk] || []);
                 let line = null;
@@ -4475,7 +4473,7 @@ function mpApprovalCell(slots) {
                 let pm = 0, am = 0, cr = 0, done = 0, noTime = 0, extra = 0;
                 catLines.forEach(l => { pm += l.planMins; am += l.actualMins; cr += Math.min(l.actualMins, l.planMins); if (l.actualMins >= l.planMins - 0.5) done++; noTime += l.noTimeRows; });
                 unplanned.forEach(x => { extra += x.mins; });
-                const bk = { CONTENT: { p: 0, a: 0 }, TRAINING: { p: 0, a: 0 }, TASK: { p: 0, a: 0 } };   // break down per Category
+                const bk = { CONTENT: { p: 0, a: 0 }, TRAINING: { p: 0, a: 0 }, TASK: { p: 0, a: 0 }, OTHERS: { p: 0, a: 0 } };   // break down per Category
                 catLines.forEach(l => { if (bk[l.bucket]) { bk[l.bucket].p += l.planMins; bk[l.bucket].a += l.actualMins; } });
                 const whole = catFilter === 'all';   // holiday / leave are taken off the whole plan only (not off a single Category)
                 const leaveN = whole ? leaveDaysOf(u) : 0;
@@ -4536,16 +4534,16 @@ function mpApprovalCell(slots) {
 
             // ---- summary table ----
             const bkCell = o => { const p = o.p, a = o.a; if (!(p > 0) && !(a > 0)) return '<td class="num cat-muted">—</td><td class="num cat-muted">—</td><td class="num cat-muted">—</td>'; return '<td class="num">' + (p > 0 ? fd(p / DAY) : '—') + '</td><td class="num"' + (a <= 0 ? ' style="color:#fff;"' : '') + '>' + fd(a / DAY) + '</td><td class="num">' + pctHtml(a, p) + '</td>'; };
-            const tBk = { CONTENT: { p: 0, a: 0 }, TRAINING: { p: 0, a: 0 }, TASK: { p: 0, a: 0 } };
+            const tBk = { CONTENT: { p: 0, a: 0 }, TRAINING: { p: 0, a: 0 }, TASK: { p: 0, a: 0 }, OTHERS: { p: 0, a: 0 } };
             let sBody = '', tPM = 0, tGross = 0, tLv = 0, tAM = 0, tCR = 0, tEX = 0;
             const wd = monthKey ? skWorkingDays(monthKey) : 0;   // working days of the selected month (Sundays + PH / extra holidays excluded)
             shown.forEach(x => {
-                tPM += x.net; ['CONTENT', 'TRAINING', 'TASK'].forEach(b => { tBk[b].p += x.bk[b].p; tBk[b].a += x.bk[b].a; }); tGross += x.pm; tLv += x.leaveN; tAM += x.am; tCR += x.cr; tEX += x.extra;
+                tPM += x.net; ['CONTENT', 'TRAINING', 'TASK', 'OTHERS'].forEach(b => { tBk[b].p += x.bk[b].p; tBk[b].a += x.bk[b].a; }); tGross += x.pm; tLv += x.leaveN; tAM += x.am; tCR += x.cr; tEX += x.extra;
                 const p = x.net > 0 ? x.am / x.net * 100 : 0;
                 const left = x.net - x.am;
                 sBody += '<tr style="cursor:pointer;" onclick="sepcoMpTab(\'' + sepcoEsc(x.k) + '\')" title="Click to open / close ' + sepcoEsc(nameOf(x.u)) + ' details">' +
                     '<td class="cat-name" style="text-align:left;white-space:normal;">' + (window._mpOpen === x.k ? '▾ ' : '▸ ') + '👤 ' + sepcoEsc(nameOf(x.u)) + '<div style="font-size:11px;font-weight:400;color:var(--text-muted);">' + sepcoEsc(x.u.email) + '</div></td>' +
-                    ['CONTENT', 'TRAINING', 'TASK'].map(b => bkCell(x.bk[b])).join('') +
+                    ['CONTENT', 'TRAINING', 'TASK', 'OTHERS'].map(b => bkCell(x.bk[b])).join('') +
                     '<td class="num">' + fd(x.pm / DAY) + '</td>' +
                                         '<td class="num ' + (x.leaveN ? '' : 'cat-muted') + '">' + (x.leaveN ? '−' + x.leaveN : '0') + '</td>' +
                     '<td class="num cat-strong">' + fd(x.net / DAY) + '</td>' +
@@ -4555,14 +4553,14 @@ function mpApprovalCell(slots) {
                     '<td class="num ' + (x.extra > 0 ? '' : 'cat-muted') + '">' + (x.extra > 0 ? fd(x.extra / DAY) : '—') + '</td>' +
                     '<td class="cat-bar-cell"><div class="cat-bar-track"><div class="cat-bar-fill ' + (p >= 100 ? 'over' : (p < 40 ? 'low' : '')) + '" style="width:' + Math.min(100, Math.round(p)) + '%;"></div></div></td>' +
                     '</tr>';
-                if (window._mpOpen === x.k) sBody += '<tr><td colspan="18" style="text-align:left;padding:4px 10px 16px 26px;">' + buildDetail(x) + '</td></tr>';
+                if (window._mpOpen === x.k) sBody += '<tr><td colspan="21" style="text-align:left;padding:4px 10px 16px 26px;">' + buildDetail(x) + '</td></tr>';
             });
-            sBody += '<tr style="background:rgba(59,130,246,0.10);font-weight:700;"><td style="text-align:left;">TOTAL (' + shown.length + ' ST)</td>' + ['CONTENT', 'TRAINING', 'TASK'].map(b => bkCell(tBk[b])).join('') + '<td class="num">' + fd(tGross / DAY) + '</td><td class="num">' + (tLv ? '−' + tLv : '0') + '</td><td class="num">' + fd(tPM / DAY) + '</td><td class="num">' + fd(tAM / DAY) + '</td><td class="num">' + fd(Math.max(0, tPM - tAM) / DAY) + '</td><td class="num">' + pctHtml(tCR, tPM) + '</td><td class="num">' + (tEX > 0 ? fd(tEX / DAY) : '—') + '</td><td></td></tr>';
+            sBody += '<tr style="background:rgba(59,130,246,0.10);font-weight:700;"><td style="text-align:left;">TOTAL (' + shown.length + ' ST)</td>' + ['CONTENT', 'TRAINING', 'TASK', 'OTHERS'].map(b => bkCell(tBk[b])).join('') + '<td class="num">' + fd(tGross / DAY) + '</td><td class="num">' + (tLv ? '−' + tLv : '0') + '</td><td class="num">' + fd(tPM / DAY) + '</td><td class="num">' + fd(tAM / DAY) + '</td><td class="num">' + fd(Math.max(0, tPM - tAM) / DAY) + '</td><td class="num">' + pctHtml(tCR, tPM) + '</td><td class="num">' + (tEX > 0 ? fd(tEX / DAY) : '—') + '</td><td></td></tr>';
             const summaryHtml = '<div class="cat-progress-wrap"><div class="cat-progress-head"><h5>Summary per ST · ' + sepcoEsc(monthLabel) + '</h5></div>' +
-                '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6;">Only STs who submitted a Monthly Plan are listed. The <strong>Content / Training / Task</strong> columns show the <em>Plan Days, Actual Days and Ach %</em> of each Category (category OTHERS is not part of the Monthly Plan view). <strong>Plan Days</strong> = Duration per Min × Frequency ÷ 480. <strong>Net Plan Days</strong> = Plan Days − approved Leave/Absent days (holidays are already taken off by the ST when submitting the plan). <strong>Actual Days</strong> = total <em>End Time − Start Time</em> of the Daily Actual rows under the plan lines ÷ 480 (duplicate rows counted once; CONTENT only when Approved). Click an ST row to open / close that ST\'s plan details.</div>' +
-                '<div class="cat-progress-scroll mp-fit-wrap"><table class="cat-progress-table mp-fit"><colgroup><col style="width:12%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:5%"><col style="width:4.5%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5.5%"><col style="width:11.6%"></colgroup><thead><tr>' +
-                '<th rowspan="2">Specialized Trainer</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">CONTENT</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">TRAINING</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">TASK</th><th class="num" rowspan="2" title="Duration per Min × Frequency per Month ÷ 480, only rows of this MONTH">Plan Days</th><th class="num" rowspan="2" title="Approved Leave / Absent days">Leave / Absent</th><th class="num" rowspan="2" title="Plan Days − Leave/Absent">Net Plan Days</th><th class="num" rowspan="2">Actual Days</th><th class="num" rowspan="2">Days Left</th><th class="num" rowspan="2">Achievement %</th><th class="num" rowspan="2" title="Actual days that are not in the Monthly Plan">Not in Plan (days)</th><th rowspan="2">Progress</th>' +
-                '</tr><tr><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th>' +
+                '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6;">Only STs who submitted a Monthly Plan are listed. The <strong>Content / Training / Task / Others</strong> columns show the <em>Plan Days, Actual Days and Ach %</em> of each Category (OTHERS is part of the Monthly Plan, same as the ST Monthly Plan view). <strong>Plan Days</strong> = Duration per Min × Frequency ÷ 480. <strong>Net Plan Days</strong> = Plan Days − approved Leave/Absent days (holidays are already taken off by the ST when submitting the plan). <strong>Actual Days</strong> = total <em>End Time − Start Time</em> of the Daily Actual rows under the plan lines ÷ 480 (duplicate rows counted once; CONTENT only when Approved). Click an ST row to open / close that ST\'s plan details.</div>' +
+                '<div class="cat-progress-scroll mp-fit-wrap"><table class="cat-progress-table mp-fit"><colgroup><col style="width:11%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:3.9%"><col style="width:4.4%"><col style="width:4%"><col style="width:4.4%"><col style="width:4.4%"><col style="width:4.4%"><col style="width:4.6%"><col style="width:4.6%"><col style="width:10%"></colgroup><thead><tr>' +
+                '<th rowspan="2">Specialized Trainer</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">CONTENT</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">TRAINING</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">TASK</th><th colspan="3" style="text-align:center;border-bottom:1px solid rgba(255,255,255,.25);">OTHERS</th><th class="num" rowspan="2" title="Duration per Min × Frequency per Month ÷ 480, only rows of this MONTH">Plan Days</th><th class="num" rowspan="2" title="Approved Leave / Absent days">Leave / Absent</th><th class="num" rowspan="2" title="Plan Days − Leave/Absent">Net Plan Days</th><th class="num" rowspan="2">Actual Days</th><th class="num" rowspan="2">Days Left</th><th class="num" rowspan="2">Achievement %</th><th class="num" rowspan="2" title="Actual days that are not in the Monthly Plan">Not in Plan (days)</th><th rowspan="2">Progress</th>' +
+                '</tr><tr><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th><th class="num">Plan Days</th><th class="num">Actual Days</th><th class="num">Ach %</th>' +
                 '</tr></thead><tbody>' + sBody + '</tbody></table></div></div>';
 
                         mpEl.innerHTML = cards + summaryHtml;

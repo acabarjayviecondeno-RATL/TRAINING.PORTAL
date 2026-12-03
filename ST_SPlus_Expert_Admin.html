@@ -3579,7 +3579,7 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
 (function () {
     if (window.StEdit) return;
     var ED = window.StEdit = {};
-    var reg = {}, seq = 0, overrides = [], OVERRIDE_MS = 15 * 60 * 1000;
+    var reg = {}, seq = 0, overrides = [], deleted = [], OVERRIDE_MS = 15 * 60 * 1000;
     var cur = null;           // row being edited
     var mpKey = '';           // category filter for the Monthly Plan records table
 
@@ -3589,6 +3589,11 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
         '.st-ed-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:8px;border:1px solid rgba(59,130,246,.45);background:rgba(59,130,246,.12);color:#60a5fa;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;line-height:1.4;font-family:inherit}' +
         '.st-ed-btn:hover{background:rgba(59,130,246,.25);color:#93c5fd}' +
         '.st-ed-btn+.st-ed-btn{margin-left:6px}' +
+        '.st-ed-btn.del{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.12);color:#f87171}' +
+        '.st-ed-btn.del:hover{background:rgba(239,68,68,.25);color:#fca5a5}' +
+        '.st-ed-delete{padding:9px 22px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit}' +
+        '.st-ed-delete:hover{background:#b91c1c}.st-ed-delete:disabled{opacity:.6;cursor:wait}' +
+        '.st-del-list{grid-column:1/-1;display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:13px;margin:0}.st-del-list dt{color:var(--text-muted,#8795b1);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding-top:2px}.st-del-list dd{margin:0;word-break:break-word}' +
         '.st-ed-ov{position:fixed;inset:0;background:rgba(2,6,23,.62);z-index:100000;display:none;align-items:center;justify-content:center;padding:16px}' +
         '.st-ed-ov.on{display:flex}' +
         '.st-ed-box{width:100%;max-width:680px;max-height:92vh;display:flex;flex-direction:column;background:var(--card-bg,#101828);color:var(--text-main,#e6ebf5);border:1px solid rgba(148,163,184,.28);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.5)}' +
@@ -3642,19 +3647,19 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
     };
     var TYPES = {
         plan: {
-            title: 'Edit Daily Plan', action: 'updatePlanRow',
+            title: 'Edit Daily Plan', action: 'updatePlanRow', delAction: 'deletePlanRow', noun: 'Daily Plan',
             fields: ['date', 'start', 'end', 'cat', 'titlePlan', 'remarks', 'dur', 'cat2'],
             readonly: ['dur', 'cat2'],
             match: ['user', 'date', 'time', 'start', 'end', 'dur', 'titlePlan']
         },
         actual: {
-            title: 'Edit Daily Actual', action: 'updateActualRow',
+            title: 'Edit Daily Actual', action: 'updateActualRow', delAction: 'deleteActualRow', noun: 'Daily Actual',
             fields: ['date', 'start', 'end', 'cat', 'fmt', 'titleActual', 'remActual', 'dur', 'cat2'],
             readonly: ['dur', 'cat2'],
             match: ['user', 'date', 'time', 'start', 'end', 'dur', 'titleActual']
         },
         monthly: {
-            title: 'Edit Monthly Plan', action: 'updateMonthlyPlanRow',
+            title: 'Edit Monthly Plan', action: 'updateMonthlyPlanRow', delAction: 'deleteMonthlyPlanRow', noun: 'Monthly Plan',
             // Only Month, Category, Title, Format, Frequency are editable.
             // Duration + Category 2 are shown read-only and auto-filled from RCODE when Category changes.
             fields: ['month', 'cat', 'titleMp', 'fmt', 'freq', 'dur', 'cat2'],
@@ -3750,7 +3755,11 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
     };
     ED.btn = function (id, label) {
         if (!id) return '';
-        return '<button type="button" class="st-ed-btn" onclick="StEdit.open(\'' + id + '\')" title="Edit this record">✏️ ' + (label || 'Edit') + '</button>';
+        return '<button type="button" class="st-ed-btn" onclick="StEdit.open(\'' + id + '\')" title="Edit this record">✏️ ' + (label || 'Edit') + '</button>' + ED.delBtn(id, label);
+    };
+    ED.delBtn = function (id, label) {
+        if (!id) return '';
+        return '<button type="button" class="st-ed-btn del" onclick="StEdit.del(\'' + id + '\')" title="Delete this ' + esc(label || 'record') + (label ? ' record' : '') + '" aria-label="Delete ' + esc(label || 'record') + '">🗑️</button>';
     };
     ED.btns = function (planId, actualId) {
         var h = '';
@@ -3895,6 +3904,76 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
         toast('✔ Saved — ' + def.title.replace('Edit ', '') + ' updated');
     };
 
+    /* ---------- Delete (same row matching as Edit; the server only deletes the logged-in ST's own row) ---------- */
+    var dov = null, delCur = null;
+    function describeRow(type, row) {
+        var out = [], add = function (l, v) { v = String(v == null ? '' : v).trim(); if (v) out.push([l, v]); };
+        if (type === 'monthly') {
+            add('Title', val(row, F.titleMp)); add('Month', val(row, F.month)); add('Category', val(row, F.cat));
+            add('Duration', val(row, F.dur) ? val(row, F.dur) + ' mins' : ''); add('Frequency', val(row, F.freq) || '1');
+        } else {
+            add('Title', val(row, type === 'plan' ? F.titlePlan : F.titleActual)); add('Date', val(row, F.date));
+            add('Time', [val(row, F.start), val(row, F.end)].filter(function (x) { return String(x).trim(); }).join(' → ')); add('Category', val(row, F.cat));
+        }
+        return out;
+    }
+    function ensureDelModal() {
+        if (dov) return dov;
+        dov = document.createElement('div');
+        dov.className = 'st-ed-ov';
+        dov.innerHTML = '<div class="st-ed-box" role="alertdialog" aria-modal="true" style="max-width:520px"><div class="st-ed-head"><h3 id="stDelTitle"></h3><p id="stDelSub"></p></div>' +
+            '<div class="st-ed-body" id="stDelBody"></div>' +
+            '<div class="st-ed-foot"><button type="button" class="st-ed-cancel" id="stDelCancel">Cancel</button><button type="button" class="st-ed-delete" id="stDelOk">🗑️ Delete</button></div></div>';
+        document.body.appendChild(dov);
+        dov.addEventListener('mousedown', function (e) { if (e.target === dov) ED.delClose(); });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && dov.classList.contains('on')) ED.delClose(); });
+        dov.querySelector('#stDelCancel').onclick = ED.delClose;
+        dov.querySelector('#stDelOk').onclick = ED.delConfirm;
+        return dov;
+    }
+    ED.delClose = function () { if (dov) dov.classList.remove('on'); delCur = null; };
+    ED.del = function (id) {
+        var r = reg[id];
+        if (!r) { alert('Record not found. Please refresh the page and try again.'); return; }
+        var def = TYPES[r.type];
+        ensureDelModal();
+        delCur = { id: id, type: r.type, row: r.row, match: def.match.map(function (n) { return { keys: F[n].k, value: String(val(r.row, F[n])).trim() }; }) };
+        // the Edit picker (several Monthly Plan items) may be open behind: close it
+        if (ov) ov.classList.remove('on'); cbClose();
+        document.getElementById('stDelTitle').textContent = '🗑️ Delete this ' + def.noun + ' record?';
+        document.getElementById('stDelSub').textContent = 'It is removed from the Google Sheet and cannot be undone. Your KPI / progress is recomputed.';
+        var h = '<div class="st-ed-msg" id="stDelMsg"></div><dl class="st-del-list">' + describeRow(r.type, r.row).map(function (p) { return '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>'; }).join('') + '</dl>';
+        if (r.type === 'actual' && String(val(r.row, F.cat)).toUpperCase().indexOf('CONTENT') !== -1) h += '<div class="st-ed-msg warn" style="display:block;grid-column:1/-1">CONTENT: its approval request is not deleted; only this Daily Actual row is.</div>';
+        if (r.type === 'monthly') h += '<div class="st-ed-msg warn" style="display:block;grid-column:1/-1">Daily Plan / Actual rows and Leave / Absent records that use this title are not deleted.</div>';
+        document.getElementById('stDelBody').innerHTML = h;
+        var ok = document.getElementById('stDelOk'); ok.disabled = false; ok.textContent = '🗑️ Delete';
+        dov.classList.add('on');
+        ok.focus();
+    };
+    ED.delConfirm = async function () {
+        if (!delCur) return;
+        var d = delCur, def = TYPES[d.type], ok = document.getElementById('stDelOk'), m = document.getElementById('stDelMsg');
+        ok.disabled = true; ok.textContent = 'Deleting…';
+        try {
+            var resp = await fetch(WEB_APP_URL, {
+                method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: def.delAction, user: window.loggedInUser, match: d.match })
+            });
+            var res = await resp.json();
+            if (!res || !res.success) throw new Error((res && res.message) || 'The server did not delete the record.');
+        } catch (err) {
+            ok.disabled = false; ok.textContent = '🗑️ Delete';
+            if (m) { m.className = 'st-ed-msg err'; m.textContent = 'Could not delete: ' + (err && err.message ? err.message : err); }
+            return;
+        }
+        var sig = sigOf(d.type, d.row), arr = allLoadedTasks[d.type === 'monthly' ? 'monthlyPlan' : d.type] || [], ix = arr.indexOf(d.row);
+        if (ix >= 0) arr.splice(ix, 1);
+        if (d.type !== 'monthly') deleted.push({ type: d.type, sig: sig, at: Date.now() });
+        ED.delClose();
+        refresh(d.type);
+        toast('✔ Deleted — ' + def.noun + ' record removed');
+    };
+
     function refresh(type) {
         function t(fn) { try { if (typeof window[fn] === 'function') window[fn](); } catch (e) { console.error(fn, e); } }
         try { if (window._dataCache) { _dataCache.planAt = 0; _dataCache.actualAt = 0; _dataCache.monthlyAt = 0; } } catch (e) {}
@@ -3907,6 +3986,12 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
     ED.applyOverrides = function () {
         var now = Date.now();
         overrides = overrides.filter(function (o) { return now - o.at < OVERRIDE_MS; });
+        deleted = deleted.filter(function (d) { return now - d.at < OVERRIDE_MS; });
+        // the published CSV can lag: keep a just-deleted row hidden until the sheet catches up (one row per delete, so identical rows are not all hidden)
+        deleted.forEach(function (d) {
+            var arr = allLoadedTasks[d.type]; if (!arr) return;
+            for (var i = 0; i < arr.length; i++) { if (sigOf(d.type, arr[i]) === d.sig) { arr.splice(i, 1); break; } }
+        });
         if (!overrides.length) return;
         ['plan', 'actual'].forEach(function (type) {
             (allLoadedTasks[type] || []).forEach(function (row) {
@@ -3928,15 +4013,16 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
         var w = document.getElementById('mpEditWrap'); if (w) w.remove();
     };
     ED.catBtn = function (key, label) {
-        return '<button type="button" class="st-ed-btn" data-k="' + esc(key) + '" data-l="' + esc(label) + '" onclick="StEdit.editCat(this.getAttribute(\'data-k\'),this.getAttribute(\'data-l\'))" title="Edit the Monthly Plan of this category">✏️ Edit</button>';
+        return '<button type="button" class="st-ed-btn" data-k="' + esc(key) + '" data-l="' + esc(label) + '" onclick="StEdit.editCat(this.getAttribute(\'data-k\'),this.getAttribute(\'data-l\'))" title="Edit the Monthly Plan of this category">✏️ Edit</button>' +
+            '<button type="button" class="st-ed-btn del" data-k="' + esc(key) + '" data-l="' + esc(label) + '" onclick="StEdit.editCat(this.getAttribute(\'data-k\'),this.getAttribute(\'data-l\'),true)" title="Delete a Monthly Plan item of this category">🗑️ Delete</button>';
     };
-    ED.editCat = function (key, label) {
+    ED.editCat = function (key, label, forDelete) {
         var sel = document.getElementById('selectedMonthFilter'), monthKey = sel && sel.value ? sel.value : '';
         var rows = (allLoadedTasks.monthlyPlan || []).filter(function (r) {
             return matchesUser(r) && kpiMonthMatches(stField(r, ['MONTH']) || getRowVal(r, ['MONTH']), monthKey) && planKeyOf(r) === key;
         });
         if (!rows.length) { alert('No Monthly Plan row found for this category.'); return; }
-        if (rows.length === 1) { ED.open(ED.ref('monthly', rows[0])); return; }
+        if (rows.length === 1) { if (forDelete) ED.del(ED.ref('monthly', rows[0])); else ED.open(ED.ref('monthly', rows[0])); return; }
         ensureModal();
         var h = rows.map(function (r) {
             return '<div class="full" style="display:flex;align-items:center;gap:10px;justify-content:space-between;border:1px solid rgba(148,163,184,.25);border-radius:10px;padding:8px 12px;">' +
@@ -3946,7 +4032,7 @@ h1,h2,h3,h4,h5,h6,strong,b,th,legend,.font-bold,.font-semibold,.font-extrabold,.
         }).join('');
         cur = null; document.getElementById('stEdSave').style.display = 'none';
         document.getElementById('stEdTitle').textContent = '✏️ Monthly Plan — ' + (label || 'category');
-        document.getElementById('stEdSub').textContent = 'Pick the plan item you want to edit.';
+        document.getElementById('stEdSub').textContent = 'Pick the plan item you want to edit or delete.';
         document.getElementById('stEdBody').innerHTML = h;
         document.getElementById('stEdBody').onchange = document.getElementById('stEdBody').oninput = null;
         ov.classList.add('on');
