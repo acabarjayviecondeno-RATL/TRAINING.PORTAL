@@ -3,6 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<script>
+/* ===== MONTH COVERAGE =====
+   Approval requests are counted in their MONTH COVERAGE ("yyyy-MM"), not in the month they were requested / approved.
+   Old requests without a coverage still use the request date. */
+function apprCountDate(a) {
+    var mc = String((a && a.monthCoverage) || '').trim();
+    return /^\d{4}-\d{2}$/.test(mc) ? mc + '-15' : ((a && a.uploadDate) || '');
+}
+// Drops requests that were assigned to a DIFFERENT coverage month (requests without a coverage are kept)
+function apprForMonth(list, monthKey) {
+    return (list || []).filter(function (a) { return !monthKey || !a.monthCoverage || a.monthCoverage === monthKey; });
+}
+function apprCoverageLabel(mc) {
+    var m = /^(\d{4})-(\d{2})$/.exec(String(mc || ''));
+    var names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    return m && names[+m[2] - 1] ? names[+m[2] - 1] + ' ' + m[1] : '';
+}
+</script>
     <script>
     /* Early auth guard: runs before the page renders, so a visitor who is not logged in never sees the dashboard. */
     (function(){try{
@@ -6719,6 +6737,10 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                                 <div class="appr-list" id="sepcoList"></div>
                             </div>
                         </div>
+                        <div class="approval-field">
+                            <label for="approvalMonthCoverage">Month Coverage</label>
+                            <select id="approvalMonthCoverage"><option value="">Select month coverage...</option></select>
+                        </div>
                         <div class="approval-field approval-field-file" id="fileField">
                             <label>Select File</label>
                             <div class="file-drop" id="approvalFileDrop">
@@ -9486,6 +9508,7 @@ function cdRenderTim() {
                 }
 
                 let catHtml = item.category ? escHtml(item.category) : '<span style="color:var(--text-muted);">&mdash;</span>';
+                if (item.monthCoverage) catHtml += '<div style="color:var(--text-muted); margin-top:2px;">Coverage: ' + escHtml(apprCoverageLabel(item.monthCoverage)) + '</div>';
                 let rtoHtml = item.rtoEmail ? ('👤 ' + escHtml(item.rtoEmail)) : '<span style="color:var(--text-muted);">&mdash;</span>';
                 let sepcoHtml = item.sepcoEmail ? ('👤 ' + escHtml(item.sepcoEmail)) : (item.approverEmail && !item.rtoEmail ? ('👤 ' + escHtml(item.approverEmail)) : '<span style="color:var(--text-muted);">&mdash;</span>');
 
@@ -9621,6 +9644,20 @@ function cdRenderTim() {
         async function loadRtoApprovers() {
             await fillApproverSelect('rtoSelect', APPROVAL_ACTIONS.rto, 'Select RTO...');
         }
+
+        // Month Coverage options: 2 months ahead down to 12 months back (Manila time)
+        function initMonthCoverage() {
+            var sel = document.getElementById('approvalMonthCoverage');
+            if (!sel || sel.options.length > 1) return;
+            var now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+            for (var i = 2; i >= -12; i--) {
+                var d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+                var v = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+                sel.add(new Option(apprCoverageLabel(v), v));
+            }
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMonthCoverage);
+        else setTimeout(initMonthCoverage, 0);
 
         function initApprovalFileDrop() {
             var input = document.getElementById('approvalFileInput');
@@ -9880,6 +9917,10 @@ function cdRenderTim() {
             let sepcoEmail = sepcoSel ? String(sepcoSel.value || '').trim() : '';
             if (!sepcoEmail) { alert('Please select the Final Approver (SEPCO).'); return; }
 
+            let coverageSel = document.getElementById('approvalMonthCoverage');
+            let monthCoverage = coverageSel ? String(coverageSel.value || '').trim() : '';
+            if (!monthCoverage) { alert('Please select the Month Coverage.'); return; }
+
             let rtoSearchEl = document.getElementById('rtoSearch');
             let sepcoSearchEl = document.getElementById('sepcoSearch');
             let rtoLabel = (rtoSearchEl && rtoSearchEl.value) ? rtoSearchEl.value : rtoEmail;
@@ -9926,6 +9967,7 @@ function cdRenderTim() {
                         return m[3]+'-'+m[1]+'-'+m[2]+'T'+m[4]+':'+m[5]+':'+m[6]+'+08:00';
                     })(),
                     category: category,
+                    monthCoverage: monthCoverage,
                     rtoEmail: rtoEmail,
                     sepcoEmail: sepcoEmail,
                     note: noteVal,
@@ -9964,7 +10006,7 @@ function cdRenderTim() {
                 if (confirmed) {
                     alert((isLink ? 'Link submitted!' : 'File uploaded!') + ' Sent to RTO (' + rtoLabel + ') first. SEPCO (' + sepcoLabel + ') will receive it only after RTO approves. Approvers are notified in the Telegram approval group.');
                     fileInput.value = '';
-                    resetCategoryCombo(); let _li = document.getElementById('approvalLinkInput'); if (_li) _li.value = ''; let _lt = document.getElementById('approvalLinkTitle'); if (_lt) _lt.value = ''; let _note = document.getElementById('approvalNote'); if (_note) _note.value = '';
+                    resetCategoryCombo(); let _mc = document.getElementById('approvalMonthCoverage'); if (_mc) _mc.value = ''; let _li = document.getElementById('approvalLinkInput'); if (_li) _li.value = ''; let _lt = document.getElementById('approvalLinkTitle'); if (_lt) _lt.value = ''; let _note = document.getElementById('approvalNote'); if (_note) _note.value = '';
                     if (rtoSel) rtoSel.value = '';
                     if (sepcoSel) sepcoSel.value = '';
                     loadApprovals();
@@ -10318,7 +10360,7 @@ function kpiApprovedFileNames(monthKey) {
     var list = [];
     (allApprovals || []).forEach(function (a) {
         if (!/approve/i.test(String(a.status || ''))) return;
-        if (monthKey && getRowMonthKey(a.uploadDate) !== monthKey) return;
+        if (monthKey && getRowMonthKey(apprCountDate(a)) !== monthKey) return;
         // Prefer this user's uploads when we can identify them
         try {
             var by = String(a.uploadedBy || a.user || a.email || '').toLowerCase().trim();
@@ -10770,7 +10812,7 @@ function computeKpi(monthKey) {
     });
 
     var monthApprovals = (allApprovals || []).filter(function (a) {
-        return getRowMonthKey(a.uploadDate) === monthKey;
+        return getRowMonthKey(apprCountDate(a)) === monthKey;
     });
     var approvedList = monthApprovals.filter(function (a) { return /approve/i.test(String(a.status || '')); });
 
@@ -10864,7 +10906,7 @@ function computeKpi(monthKey) {
     // 3) REVISIONS — Rejected Approval Requests matched to Monthly Plan
     // Same match order as approved: (1) file name vs plan TITLE  (2) else approval category vs plan CATEGORY
     // Only rejects that match a CONTENT plan item count as revisions (not every rejected upload).
-    var appr = (allApprovals || []).filter(function (a) { return getRowMonthKey(a.uploadDate) === monthKey; });
+    var appr = (allApprovals || []).filter(function (a) { return getRowMonthKey(apprCountDate(a)) === monthKey; });
     function matchesPlanContent(a) {
         var fn = normTitle(a.fileName);
         var nc = normCat(a.category);
@@ -11146,7 +11188,7 @@ function stApprovedFiles(monthKey) {   // only approvals uploaded in the selecte
     var approvedFiles = [];
     (typeof allApprovals !== 'undefined' ? allApprovals : []).forEach(function (a) {
         if (!/approve/i.test(String(a.status || ''))) return;
-        if (monthKey && getRowMonthKey(a.uploadDate) !== monthKey) return;
+        if (monthKey && getRowMonthKey(apprCountDate(a)) !== monthKey) return;
         var nt = stNormTitle(a.fileName || a.title || '');
         if (nt) approvedFiles.push(nt);
     });
@@ -11358,7 +11400,7 @@ var lines = [];
     // Approved CONTENT from Approvals: bump approved; add to actual only if title not already counted
     (typeof allApprovals !== 'undefined' ? allApprovals : []).forEach(function (a) {
         if (!/approve/i.test(String(a.status || ''))) return;
-        if (monthKey && getRowMonthKey(a.uploadDate) !== monthKey) return;   // only approvals dated inside the selected month
+        if (monthKey && getRowMonthKey(apprCountDate(a)) !== monthKey) return;   // only approvals dated inside the selected month
         var fileName = a.fileName || a.title || '';
         var nt = stNormTitle(fileName);
         if (!nt) return;
@@ -11366,7 +11408,7 @@ var lines = [];
         var pair = stNormalizeCatPair({ CATEGORY: cat, 'CATEGORY 2': a.category2 || '', TITLE: fileName });
         if (pair.cat !== 'CONTENT') return;
         var line = findCatLine(pair, nt);
-        if (!line) { if (!monthKey || getRowMonthKey(a.uploadDate) === monthKey) stAddExtra(nt); return; }
+        if (!line) { if (!monthKey || getRowMonthKey(apprCountDate(a)) === monthKey) stAddExtra(nt); return; }
         line.approved += 1;
         var already = Object.keys(line.seen).some(function (k) {
             var t = k.split('|')[0];
@@ -11471,7 +11513,7 @@ var lines = [];
         if (l.bucket !== 'CONTENT') return;
         (l.parts || []).forEach(function (p) { var c = Math.max(1, Math.round(p.f)); for (var i = 0; i < c; i++) { var sl = { title: p.title }; l._aprSlots.push(sl); _aprSlots.push(sl); } });
     });
-    mpClaimApprovals(_aprSlots, typeof allApprovals !== 'undefined' ? allApprovals : []);
+    mpClaimApprovals(_aprSlots, apprForMonth(typeof allApprovals !== 'undefined' ? allApprovals : [], monthKey));
 
     var body = '';
     if (!visible.length) {
@@ -11902,7 +11944,7 @@ function renderCategoryProgress(monthKey, targetId, onlyBucket) {   // onlyBucke
     var apprSeenBucket = {};
     (allApprovals || []).forEach(function (a) {
         if (!/approve/i.test(String(a.status || ''))) return;
-        if (monthKey && getRowMonthKey(a.uploadDate) !== monthKey) return;
+        if (monthKey && getRowMonthKey(apprCountDate(a)) !== monthKey) return;
         try {
             var by = String(a.uploadedBy || a.user || a.email || '').toLowerCase().trim();
             var me = String(typeof loggedInUser !== 'undefined' ? loggedInUser : '').toLowerCase().trim();
@@ -12049,7 +12091,7 @@ function ensureD(c, c2) {
     var apprSeenD = {};
     (allApprovals || []).forEach(function (a) {
         if (!/approve/i.test(String(a.status || ''))) return;
-        if (monthKey && getRowMonthKey(a.uploadDate) !== monthKey) return;
+        if (monthKey && getRowMonthKey(apprCountDate(a)) !== monthKey) return;
         try {
             var by = String(a.uploadedBy || a.user || a.email || '').toLowerCase().trim();
             var me = String(typeof loggedInUser !== 'undefined' ? loggedInUser : '').toLowerCase().trim();

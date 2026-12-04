@@ -3,6 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<script>
+/* ===== MONTH COVERAGE =====
+   Approval requests are counted in their MONTH COVERAGE ("yyyy-MM"), not in the month they were requested / approved.
+   Old requests without a coverage still use the request date. */
+function apprCountDate(a) {
+    var mc = String((a && a.monthCoverage) || '').trim();
+    return /^\d{4}-\d{2}$/.test(mc) ? mc + '-15' : ((a && a.uploadDate) || '');
+}
+// Drops requests that were assigned to a DIFFERENT coverage month (requests without a coverage are kept)
+function apprForMonth(list, monthKey) {
+    return (list || []).filter(function (a) { return !monthKey || !a.monthCoverage || a.monthCoverage === monthKey; });
+}
+function apprCoverageLabel(mc) {
+    var m = /^(\d{4})-(\d{2})$/.exec(String(mc || ''));
+    var names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    return m && names[+m[2] - 1] ? names[+m[2] - 1] + ' ' + m[1] : '';
+}
+</script>
     <script>
     /* Early auth guard: runs before the page renders, so a visitor who is not logged in never sees the dashboard. */
     (function(){try{
@@ -4354,7 +4372,7 @@ function mpApprovalCell(slots) {
             const approvedByUser = {};
             (globalApprovalsData || []).forEach(a => {
                 if (!/approve/i.test(String(a.status || ''))) return;
-                if (monthKey && ovMonthKeyFromDate(a.uploadDate) !== monthKey) return;
+                if (monthKey && ovMonthKeyFromDate(apprCountDate(a)) !== monthKey) return;
                 const nt = ovNormTitle(a.fileName); if (!nt) return;
                 const ak = norm(a.uploadedBy || a.user || a.email || '');
                 (approvedByUser[ak] = approvedByUser[ak] || []).push(nt);
@@ -4494,7 +4512,7 @@ function mpApprovalCell(slots) {
             // Approval status of this ST's CONTENT plan items (Approval Requests uploaded by the same ST)
             { const _slots = [];
               sel.u.lines.forEach(l => { l._aprSlots = []; if (l.bucket !== 'CONTENT') return; (l.parts || []).forEach(p => { const c = Math.max(1, Math.round(p.f)); for (let i = 0; i < c; i++) { const sl = { title: p.title }; l._aprSlots.push(sl); _slots.push(sl); } }); });
-              mpClaimApprovals(_slots, (globalApprovalsData || []).filter(a => norm(a.uploadedBy || a.user || a.email || '') === sel.u.key)); }
+              mpClaimApprovals(_slots, apprForMonth(globalApprovalsData, monthKey).filter(a => norm(a.uploadedBy || a.user || a.email || '') === sel.u.key)); }
             if (sel.noTime > 0) dBody += '<tr><td colspan="9" style="text-align:left;padding:4px 14px;font-size:12px;color:#fbbf24;">⚠️ ' + sel.noTime + ' Daily Actual row(s) have no readable Start / End Time, so they add 0 days.</td></tr>';
             sel.visible.forEach(l => {
                 if (l.bucket !== lastB) {   // Category sub-header with its own Plan / Actual days
@@ -4613,7 +4631,7 @@ function mpApprovalCell(slots) {
             const approvedFiles = [];
             (globalApprovalsData || []).forEach(a => {
                 if (!/approve/i.test(String(a.status || ''))) return;
-                if (monthKey && ovMonthKeyFromDate(a.uploadDate) !== monthKey) return;   // selected month only
+                if (monthKey && ovMonthKeyFromDate(apprCountDate(a)) !== monthKey) return;   // selected month only
                 const nt = ovNormTitle(a.fileName); if (nt) approvedFiles.push(nt);
             });
 
@@ -5281,7 +5299,7 @@ function mpApprovalCell(slots) {
 
             // Build approved title set once (from Approvals) — ST kpiApprovedContentRows style
             const approvedFileNames = [];
-            (globalApprovalsData || []).forEach(a => {
+            apprForMonth(globalApprovalsData, monthKey).forEach(a => {
                 const st = String(a.status || '').toLowerCase();
                 if (!st.includes('approve')) return;
                 const nt = ovNormTitle(a.fileName);
@@ -5396,7 +5414,7 @@ function mpApprovalCell(slots) {
                 const st = String(a.status || '').toLowerCase();
                 if (!st.includes('approve')) return;
                 // Month filter by uploadDate
-                if (monthKey && ovMonthKeyFromDate(a.uploadDate) !== monthKey) return;
+                if (monthKey && ovMonthKeyFromDate(apprCountDate(a)) !== monthKey) return;
                 const userKey = ovNorm(a.uploadedBy || a.user || a.email || '');
                 if (!userKey) return;
                 // Bucket from approval category (e.g. "CONTENT - Comparison Talk/…")
@@ -6276,7 +6294,7 @@ function mpApprovalCell(slots) {
                 const d = skDur(r);
                 for (let i = 0; i < f; i++) planSlots.push({ title, cat, cat2, nt: skNormTitle(title), nc: skNormCat(cat), used: false, mins: isNaN(d) ? 0 : d });
             });
-            const monthApprovals = approvalsAll.filter(a => skMonthKey(a.uploadDate) === monthKey);
+            const monthApprovals = approvalsAll.filter(a => skMonthKey(apprCountDate(a)) === monthKey);
             const approvedList = monthApprovals.filter(a => /approve/i.test(String(a.status || '')));
 
             let own = 0, proof = 0, onTime = 0, totalMins = 0, ownMins = 0, extraCount = 0;
@@ -7370,7 +7388,7 @@ function mpApprovalCell(slots) {
             let forApprovalList = list.filter(item => isPendingSepco(item));
 
             let filteredSummaryList = list.filter(item => {
-                return isFinalDecision(item) && matchesSelectedMonth(item.uploadDate, filterVal);
+                return isFinalDecision(item) && matchesSelectedMonth(apprCountDate(item), filterVal);
             });
 
             let filteredRequestList = list.filter(item => {
@@ -7389,7 +7407,7 @@ function mpApprovalCell(slots) {
             renderTableRows('forApprovalTableBody', forApprovalList, true);
             renderTableRows('sepcoTableBody', filteredRequestList, false);
             // Summary uses final decisions for counts + full month data for pending pipeline
-            let monthAll = list.filter(item => matchesSelectedMonth(item.uploadDate, filterVal));
+            let monthAll = list.filter(item => matchesSelectedMonth(apprCountDate(item), filterVal));
             computeSummary(filteredSummaryList, monthAll);
         }
 
@@ -7841,7 +7859,7 @@ function mpApprovalCell(slots) {
         // ---------- live auto-refresh ----------
         function approvalsSignature(list) {
             return list.map(function (i) {
-                return [i.sheetRow, i.status, i.rtoRemarks, i.sepcoRemarks, i.remarks, i.fileName, i.category, i.rtoEmail, i.sepcoEmail, i.submitterNote, i.uploadDate].join('|');
+                return [i.sheetRow, i.status, i.rtoRemarks, i.sepcoRemarks, i.remarks, i.fileName, i.category, i.rtoEmail, i.sepcoEmail, i.submitterNote, i.uploadDate, i.monthCoverage].join('|');
             }).join('\n');
         }
         function setLiveStatus(ok) {
@@ -7979,6 +7997,7 @@ function mpApprovalCell(slots) {
                 var catHtml = item.category
                     ? '<span style="font-size:12px; font-weight:600;font-family:Samsung Sharp Sans Bold,Samsung Sharp Sans,SamsungOne 600C,sans-serif;">' + escapeHtmlLocal(item.category) + '</span>'
                     : '<span style="color:var(--text-muted);">&mdash;</span>';
+                if (item.monthCoverage) catHtml += '<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">Coverage: ' + escapeHtmlLocal(apprCoverageLabel(item.monthCoverage)) + '</div>';
                 var rtoPerson = personCell(item.rtoEmail);
                 var sepcoPerson = personCell(item.sepcoEmail || item.approverEmail || item.approver);
 
