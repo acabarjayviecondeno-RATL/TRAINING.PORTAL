@@ -2139,6 +2139,7 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                         <ul class="sub-menu" id="reportsSubMenu" style="display: none;">
                             <li id="subMonthlyPlan" onclick="switchSubTab(event, 'monthlyPlanSection', 'reportsMenuParent')">Monthly Plan</li>
                             <li id="subPlanActual" onclick="switchSubTab(event, 'planActualSection', 'reportsMenuParent')">Plan vs Actual</li>
+                            <li id="subDaysGap" onclick="switchSubTab(event, 'daysGapSection', 'reportsMenuParent'); renderDaysGapPage();">Days Gap / Shortfall</li>
                         </ul>
                     </li>
                     <li class="has-sub-menu" id="contentDeadlineMenuParent">
@@ -2216,6 +2217,7 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                         <input type="month" id="dashKpiMonth" class="filter-input" style="width:auto;" onchange="renderAllTrainersKpi()">
                         <button style="background:var(--primary); padding:7px 14px;" onclick="renderAllTrainersKpi()">↻ Refresh</button>
                         <button id="kpiTemplateBtn" style="background:var(--primary); padding:7px 14px;" onclick="downloadKpiTemplate()" title="Download this month's KPI data in the sGM-Tasks template format (Excel)">⬇ Download KPI Template</button>
+                        <button id="planActualExportBtn" style="background:#0f766e; padding:7px 14px;" onclick="openPlanActualExportModal()" title="Download Monthly Plan + Task Plan + Task Actual with Days Gap / RCODE / Productivity simulation">⬇ Download Plan / Actual Data</button>
                     </div>
                 </div>
 
@@ -2229,6 +2231,48 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
                             <button style="background: var(--primary);" onclick="postAnnouncement()">Publish Announcement</button>
                             <button style="background: transparent; border:1px solid var(--border-color); color: var(--text-muted);" onclick="toggleAnnouncementForm(false)">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+
+
+
+                <!-- Plan / Actual Excel export modal -->
+                <div id="planActualExportModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,.55); align-items:center; justify-content:center; padding:16px;">
+                    <div style="background:var(--card-bg); color:var(--text-main); border:1px solid var(--border-color); border-radius:12px; max-width:480px; width:100%; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,.35);">
+                        <h3 style="margin:0 0 6px 0; font-size:16px;">⬇ Download Plan / Actual Data</h3>
+                        <p style="margin:0 0 14px 0; font-size:12px; color:var(--text-muted);">Excel with <strong>Days Gap</strong>, <strong>RCODE + TIM</strong>, <strong>Productivity / overstay</strong>, plus raw Monthly Plan / Task Plan / Task Actual.</p>
+                        <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Coverage</label>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+                            <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;"><input type="radio" name="paCoverage" value="month" checked onchange="paCoverageChanged()"> Single month</label>
+                            <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;"><input type="radio" name="paCoverage" value="range" onchange="paCoverageChanged()"> Month range</label>
+                            <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;"><input type="radio" name="paCoverage" value="year" onchange="paCoverageChanged()"> Full year</label>
+                        </div>
+                        <div id="paMonthWrap" style="margin-bottom:12px;">
+                            <label for="paMonthPick" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Month</label>
+                            <input type="month" id="paMonthPick" class="filter-input" style="width:100%; box-sizing:border-box;">
+                        </div>
+                        <div id="paRangeWrap" style="display:none; margin-bottom:12px;">
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                                <div>
+                                    <label for="paMonthFrom" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">From</label>
+                                    <input type="month" id="paMonthFrom" class="filter-input" style="width:100%; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label for="paMonthTo" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">To</label>
+                                    <input type="month" id="paMonthTo" class="filter-input" style="width:100%; box-sizing:border-box;">
+                                </div>
+                            </div>
+                            <p style="margin:6px 0 0 0; font-size:11px; color:var(--text-muted);">Example: 2026-10 → 2026-12 (Oct–Dec) in one file.</p>
+                        </div>
+                        <div id="paYearWrap" style="display:none; margin-bottom:12px;">
+                            <label for="paYearPick" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Year</label>
+                            <input type="number" id="paYearPick" class="filter-input" min="2020" max="2099" step="1" style="width:100%; box-sizing:border-box;">
+                        </div>
+                        <p style="margin:0 0 14px 0; font-size:11px; color:var(--text-muted);">Styled summary sheets use the same portal formulas (Plan Days = Duration×Freq÷480, RCODE TIM, skProdEff).</p>
+                        <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+                            <button type="button" style="background:transparent; border:1px solid var(--border-color); color:var(--text-muted); padding:8px 14px;" onclick="closePlanActualExportModal()">Cancel</button>
+                            <button type="button" id="paExportGoBtn" style="background:#0f766e; padding:8px 14px;" onclick="downloadPlanActualExcel()">Download Excel</button>
                         </div>
                     </div>
                 </div>
@@ -2632,6 +2676,50 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                 </div>
                     </div>
                 </details>
+            </div>
+
+
+            <!-- DAYS GAP / SHORTFALL SECTION (web summary matching Excel export) -->
+            <div id="daysGapSection" class="content-section">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0 0 4px 0; font-size: 16px;">📉 Days Gap / Shortfall</h3>
+                        <p style="color: var(--text-muted); font-size: 12px; margin:0;">Plan Days vs Actual Days per trainer — shortfall, overstay, RCODE content length, and productivity simulation.</p>
+                    </div>
+                    <button type="button" style="background:#0f766e; padding:7px 14px;" onclick="openPlanActualExportModal()" title="Download the same data as Excel">⬇ Download Excel</button>
+                </div>
+                <div class="filter-container" style="flex-wrap:wrap; gap:10px;">
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;"><input type="radio" name="dgCoverage" value="month" checked onchange="dgCoverageChanged()"> Single month</label>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;"><input type="radio" name="dgCoverage" value="range" onchange="dgCoverageChanged()"> Month range</label>
+                    <span id="dgMonthWrap">
+                        <label for="dgMonthPick">Month:</label>
+                        <input type="month" id="dgMonthPick" class="filter-input" onchange="renderDaysGapPage()">
+                    </span>
+                    <span id="dgRangeWrap" style="display:none;">
+                        <label for="dgMonthFrom">From:</label>
+                        <input type="month" id="dgMonthFrom" class="filter-input" onchange="renderDaysGapPage()">
+                        <label for="dgMonthTo">To:</label>
+                        <input type="month" id="dgMonthTo" class="filter-input" onchange="renderDaysGapPage()">
+                    </span>
+                    <button style="background: var(--primary);" onclick="dgResetMonth()">Current Month</button>
+                    <button style="background: var(--primary);" onclick="renderDaysGapPage()">↻ Refresh</button>
+                </div>
+                <div class="ov-sum-tabs" role="tablist" aria-label="Days gap views" style="margin-bottom:14px;">
+                    <button type="button" role="tab" class="ov-sum-tab active" data-dg="gap" onclick="switchDaysGapTab('gap')">Days Gap</button>
+                    <button type="button" role="tab" class="ov-sum-tab" data-dg="lines" onclick="switchDaysGapTab('lines')">Plan Lines</button>
+                    <button type="button" role="tab" class="ov-sum-tab" data-dg="tim" onclick="switchDaysGapTab('tim')">Content RCODE + TIM</button>
+                    <button type="button" role="tab" class="ov-sum-tab" data-dg="prod" onclick="switchDaysGapTab('prod')">Productivity</button>
+                </div>
+                <div id="daysGapCards" class="summary-grid" style="margin-bottom:14px;"></div>
+                <div id="daysGapTableWrap" class="task-table-container">
+                    <div style="text-align:center;padding:28px;color:var(--text-muted);">Select a month and click Refresh.</div>
+                </div>
+                <p style="margin:10px 0 0 0; font-size:11px; color:var(--text-muted); line-height:1.5;">
+                    <span style="color:#ef4444;font-weight:700;">Red</span> = shortfall / late ·
+                    <span style="color:#f59e0b;font-weight:700;">Orange</span> = overstay ·
+                    <span style="color:#22c55e;font-weight:700;">Green</span> = on track / done (≥100%) ·
+                    Plan Days = Duration × Frequency ÷ 480 · Actual = matched daily mins ÷ 480 · Net Plan = Plan − Leave × 480.
+                </p>
             </div>
 
                                                 <!-- SNS BOOSTING SECTION -->
@@ -7205,6 +7293,838 @@ function mpApprovalCell(slots) {
             return '';
         }
 
+
+        // =====================================================================
+        // PLAN / ACTUAL DATA EXPORT
+        // Sheets: Days Gap · Plan Lines · Content RCODE+TIM · Productivity Simulation
+        //         + Monthly Plan · Task Plan · Task Actual
+        // =====================================================================
+
+        // =====================================================================
+        // PLAN / ACTUAL DATA EXPORT (styled sheets + month / range / year)
+        // =====================================================================
+
+        // =====================================================================
+        // DAYS GAP / SHORTFALL — web page (same numbers as Excel export)
+        // =====================================================================
+        window._dgTab = 'gap';
+        window._dgCache = null;
+
+        function dgCoverageChanged() {
+            var mode = 'month';
+            document.querySelectorAll('input[name="dgCoverage"]').forEach(function (r) { if (r.checked) mode = r.value; });
+            var mw = document.getElementById('dgMonthWrap');
+            var rw = document.getElementById('dgRangeWrap');
+            if (mw) mw.style.display = mode === 'month' ? '' : 'none';
+            if (rw) rw.style.display = mode === 'range' ? '' : 'none';
+            renderDaysGapPage();
+        }
+        function dgResetMonth() {
+            var n = new Date();
+            var mk = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+            var a = document.getElementById('dgMonthPick');
+            var f = document.getElementById('dgMonthFrom');
+            var t = document.getElementById('dgMonthTo');
+            if (a) a.value = mk;
+            if (f) f.value = mk;
+            if (t) t.value = mk;
+            document.querySelectorAll('input[name="dgCoverage"]').forEach(function (r) { r.checked = (r.value === 'month'); });
+            dgCoverageChanged();
+        }
+        function dgSelectedMonthKeys_() {
+            var mode = 'month';
+            document.querySelectorAll('input[name="dgCoverage"]').forEach(function (r) { if (r.checked) mode = r.value; });
+            var monthKey = (document.getElementById('dgMonthPick') || {}).value || '';
+            var fromKey = (document.getElementById('dgMonthFrom') || {}).value || '';
+            var toKey = (document.getElementById('dgMonthTo') || {}).value || '';
+            if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+                var n = new Date();
+                monthKey = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+                var el = document.getElementById('dgMonthPick');
+                if (el && !el.value) el.value = monthKey;
+            }
+            if (typeof paExpandMonthKeys_ === 'function') {
+                return paExpandMonthKeys_(mode === 'range' ? 'range' : 'month', monthKey, monthKey.slice(0, 4), fromKey || monthKey, toKey || monthKey);
+            }
+            return [monthKey];
+        }
+        function switchDaysGapTab(tab) {
+            window._dgTab = tab || 'gap';
+            document.querySelectorAll('.ov-sum-tab[data-dg]').forEach(function (b) {
+                b.classList.toggle('active', b.getAttribute('data-dg') === window._dgTab);
+            });
+            dgPaint_();
+        }
+        function dgEsc_(s) {
+            return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+        function dgNumCell_(v, kind) {
+            var n = (typeof v === 'number') ? v : parseFloat(v);
+            var empty = (v === '' || v === null || v === undefined);
+            var style = 'padding:9px 8px; border-bottom:1px solid rgba(148,163,184,.12); text-align:center; white-space:nowrap;';
+            if (!empty && !isNaN(n)) {
+                if (kind === 'shortfall' && n > 0) style += 'color:#f87171;font-weight:700;background:rgba(239,68,68,.12);';
+                else if (kind === 'over' && n > 0) style += 'color:#fb923c;font-weight:700;background:rgba(249,115,22,.12);';
+                else if (kind === 'pct') {
+                    if (n >= 100) style += 'color:#34d399;font-weight:700;background:rgba(16,185,129,.12);';
+                    else if (n >= 80) style += 'color:#fbbf24;font-weight:700;background:rgba(245,158,11,.12);';
+                    else if (n > 0) style += 'color:#f87171;font-weight:700;background:rgba(239,68,68,.12);';
+                }
+            }
+            return '<td style="' + style + '">' + (empty ? '—' : dgEsc_(v)) + '</td>';
+        }
+        function dgStatusCell_(s) {
+            var t = String(s || '');
+            var low = t.toLowerCase();
+            var style = 'padding:9px 8px; border-bottom:1px solid rgba(148,163,184,.12); text-align:center; white-space:nowrap; font-weight:700;';
+            if (low === 'done' || low === 'on time' || low === 'yes') style += 'color:#34d399;';
+            else if (low.indexOf('progress') !== -1 || low === 'not submitted') style += 'color:#fbbf24;';
+            else if (low === 'not done' || low === 'late' || low === 'no') style += 'color:#f87171;';
+            return '<td style="' + style + '">' + dgEsc_(t || '—') + '</td>';
+        }
+        function renderDaysGapPage() {
+            var sec = document.getElementById('daysGapSection');
+            if (!sec) return;
+            // Ensure data helpers are ready
+            try { if (typeof skDailyObjects === 'function') skDailyObjects(); } catch (e0) {}
+            try {
+                if (typeof skLoadExtras === 'function') {
+                    var ukeys = (Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : []).map(function (t) {
+                        return typeof skNorm === 'function' ? skNorm(t && t.email) : String((t && t.email) || '').trim().toLowerCase();
+                    }).filter(Boolean);
+                    skLoadExtras(ukeys);
+                }
+            } catch (e1) {}
+            if (!window.TL_RCODE && typeof tlLoadRcode === 'function') {
+                try { tlLoadRcode(); } catch (e2) {}
+            }
+            var monthKeys = dgSelectedMonthKeys_();
+            if (!monthKeys.length) return;
+            if (typeof paBuildDaysGap_ !== 'function') {
+                var w = document.getElementById('daysGapTableWrap');
+                if (w) w.innerHTML = '<div style="padding:24px;color:#f87171;">Export helpers not loaded. Hard refresh the page.</div>';
+                return;
+            }
+            var gap = paBuildDaysGap_(monthKeys);
+            var tim = (typeof paBuildRcodeTim_ === 'function') ? paBuildRcodeTim_(monthKeys) : [];
+            var prod = (typeof paBuildProdSim_ === 'function') ? paBuildProdSim_(monthKeys) : [];
+            window._dgCache = { monthKeys: monthKeys, gap: gap, tim: tim, prod: prod };
+            dgPaint_();
+        }
+        function dgPaint_() {
+            var cache = window._dgCache;
+            var wrap = document.getElementById('daysGapTableWrap');
+            var cards = document.getElementById('daysGapCards');
+            if (!wrap) return;
+            if (!cache) {
+                wrap.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-muted);">Loading…</div>';
+                return;
+            }
+            var tab = window._dgTab || 'gap';
+            var sum = (cache.gap && cache.gap.summary) || [];
+            var lines = (cache.gap && cache.gap.lines) || [];
+            var tim = cache.tim || [];
+            var prod = cache.prod || [];
+            var cover = cache.monthKeys.length === 1 ? cache.monthKeys[0] : (cache.monthKeys[0] + ' → ' + cache.monthKeys[cache.monthKeys.length - 1]);
+
+            // Cards from summary
+            var n = sum.length;
+            var totShortfall = 0, totOver = 0, totPlan = 0, totAct = 0, low = 0;
+            sum.forEach(function (r) {
+                totShortfall += Number(r['Days Short (shortfall)']) || 0;
+                totOver += Number(r['Overstay Days (actual > net plan)']) || 0;
+                totPlan += Number(r['Net Plan Days']) || 0;
+                totAct += Number(r['Actual Days (in plan)']) || 0;
+                if ((Number(r['Achievement %']) || 0) < 80) low++;
+            });
+            if (cards) {
+                cards.innerHTML =
+                    '<div class="summary-card"><h4>Coverage</h4><p class="val" style="font-size:16px;">' + dgEsc_(cover) + '</p></div>' +
+                    '<div class="summary-card"><h4>Trainers / rows</h4><p class="val">' + n + '</p></div>' +
+                    '<div class="summary-card"><h4>Net Plan Days</h4><p class="val">' + (Math.round(totPlan * 100) / 100) + '</p></div>' +
+                    '<div class="summary-card"><h4>Actual Days</h4><p class="val">' + (Math.round(totAct * 100) / 100) + '</p></div>' +
+                    '<div class="summary-card"><h4>Total Shortfall</h4><p class="val" style="color:#f87171;">' + (Math.round(totShortfall * 100) / 100) + '</p></div>' +
+                    '<div class="summary-card"><h4>Total Overstay</h4><p class="val" style="color:#fb923c;">' + (Math.round(totOver * 100) / 100) + '</p></div>' +
+                    '<div class="summary-card"><h4>Below 80% Ach</h4><p class="val">' + low + '</p></div>';
+            }
+
+            var TD = 'padding:9px 8px; border-bottom:1px solid rgba(148,163,184,.12); text-align:left; white-space:nowrap;';
+            var TH = 'padding:8px 8px; font-size:11px; letter-spacing:.03em; text-transform:uppercase; white-space:nowrap; text-align:center; background:linear-gradient(180deg,#1e3a8a,#1d4ed8); color:#e8f0ff;';
+
+            function table(headers, bodyHtml) {
+                return '<table class="task-table" style="width:100%; border-collapse:collapse; font-size:12px; min-width:900px;">' +
+                    '<thead><tr>' + headers.map(function (h, i) {
+                        return '<th style="' + TH + (i === 0 || h === 'Trainer' || h === 'Title' ? ' text-align:left;' : '') + '">' + dgEsc_(h) + '</th>';
+                    }).join('') + '</tr></thead><tbody>' + bodyHtml + '</tbody></table>';
+            }
+
+            if (tab === 'gap') {
+                if (!sum.length) {
+                    wrap.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-muted);">No Monthly Plan rows for ' + dgEsc_(cover) + '.</div>';
+                    return;
+                }
+                var body = sum.map(function (r) {
+                    return '<tr>' +
+                        '<td style="' + TD + '">' + dgEsc_(r.Month) + '</td>' +
+                        '<td style="' + TD + ' font-weight:700;">' + dgEsc_(r.Trainer) + '</td>' +
+                        dgNumCell_(r['Working Days']) +
+                        dgNumCell_(r['Plan Days']) +
+                        dgNumCell_(r['Leave / Absent (days)']) +
+                        dgNumCell_(r['Net Plan Days']) +
+                        dgNumCell_(r['Actual Days (in plan)']) +
+                        dgNumCell_(r['Days Short (shortfall)'], 'shortfall') +
+                        dgNumCell_(r['Overstay Days (actual > net plan)'], 'over') +
+                        dgNumCell_(r['Achievement %'], 'pct') +
+                        dgNumCell_(r['Not in Plan (days)']) +
+                        dgNumCell_(r['CONTENT Plan Days']) +
+                        dgNumCell_(r['CONTENT Actual Days']) +
+                        '</tr>';
+                }).join('');
+                wrap.innerHTML = table(
+                    ['Month','Trainer','Working Days','Plan Days','Leave','Net Plan','Actual','Days Short (shortfall)','Overstay','Achievement %','Not in Plan','CONTENT Plan','CONTENT Actual'],
+                    body
+                );
+            } else if (tab === 'lines') {
+                if (!lines.length) {
+                    wrap.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-muted);">No plan lines for ' + dgEsc_(cover) + '.</div>';
+                    return;
+                }
+                var bodyL = lines.map(function (r) {
+                    return '<tr>' +
+                        '<td style="' + TD + '">' + dgEsc_(r.Month) + '</td>' +
+                        '<td style="' + TD + ' font-weight:700;">' + dgEsc_(r.Trainer) + '</td>' +
+                        '<td style="' + TD + '">' + dgEsc_(r.Category) + '</td>' +
+                        '<td style="' + TD + '">' + dgEsc_(r['Category 2']) + '</td>' +
+                        '<td style="' + TD + ' max-width:220px; overflow:hidden; text-overflow:ellipsis;">' + dgEsc_(r.Title) + '</td>' +
+                        dgNumCell_(r['Plan Days']) +
+                        dgNumCell_(r['Actual Days']) +
+                        dgNumCell_(r['Days Short (shortfall)'], 'shortfall') +
+                        dgNumCell_(r['Overstay Days'], 'over') +
+                        dgNumCell_(r['Achievement %'], 'pct') +
+                        dgStatusCell_(r.Status) +
+                        '</tr>';
+                }).join('');
+                wrap.innerHTML = table(
+                    ['Month','Trainer','Category','Category 2','Title','Plan Days','Actual Days','Days Left','Overstay','Ach %','Status'],
+                    bodyL
+                );
+            } else if (tab === 'tim') {
+                if (!tim.length) {
+                    wrap.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-muted);">No content TIM rows for ' + dgEsc_(cover) + '. (Needs Monthly Plan content + RCODE.)</div>';
+                    return;
+                }
+                var bodyT = tim.map(function (r) {
+                    return '<tr>' +
+                        '<td style="' + TD + '">' + dgEsc_(r.Month) + '</td>' +
+                        '<td style="' + TD + ' font-weight:700;">' + dgEsc_(r.Trainer) + '</td>' +
+                        '<td style="' + TD + ' max-width:200px; overflow:hidden; text-overflow:ellipsis;">' + dgEsc_(r.Title) + '</td>' +
+                        '<td style="' + TD + '">' + dgEsc_(r.Category) + '</td>' +
+                        dgNumCell_(r['RCODE Duration (min)']) +
+                        dgNumCell_(r['RCODE / TIM Days']) +
+                        '<td style="' + TD + ' text-align:center;">' + dgEsc_(r['Start Date'] || '—') + '</td>' +
+                        '<td style="' + TD + ' text-align:center;">' + dgEsc_(r['Submit Deadline'] || '—') + '</td>' +
+                        '<td style="' + TD + ' text-align:center;">' + dgEsc_(r['Approval Deadline'] || '—') + '</td>' +
+                        dgStatusCell_(r.Status) +
+                        dgNumCell_(r['Delay Days (overstay vs TIM)'], 'over') +
+                        '</tr>';
+                }).join('');
+                wrap.innerHTML = table(
+                    ['Month','Trainer','Title','Category','RCODE min','TIM Days','Start','Submit DL','Approval DL','Status','Delay Days'],
+                    bodyT
+                );
+            } else if (tab === 'prod') {
+                if (!prod.length) {
+                    wrap.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-muted);">No productivity rows for ' + dgEsc_(cover) + '.</div>';
+                    return;
+                }
+                var bodyP = prod.map(function (r) {
+                    return '<tr>' +
+                        '<td style="' + TD + '">' + dgEsc_(r.Month) + '</td>' +
+                        '<td style="' + TD + ' font-weight:700;">' + dgEsc_(r.Trainer) + '</td>' +
+                        dgNumCell_(r['Plan mins (Monthly Plan)']) +
+                        dgNumCell_(r['Leave days']) +
+                        dgNumCell_(r['Adj Plan mins (after leave)']) +
+                        dgStatusCell_(r['Plan target hit?']) +
+                        dgNumCell_(r['In-plan actual mins']) +
+                        dgNumCell_(r['Used mins (productivity numerator)']) +
+                        dgNumCell_(r['Productivity %'], 'pct') +
+                        dgNumCell_(r['Shortfall mins (adj plan − used)'], 'shortfall') +
+                        dgNumCell_(r['Overstay mins (logged − adj plan)'], 'over') +
+                        dgNumCell_(r['Content Productivity %'], 'pct') +
+                        dgNumCell_(r['Content Overstay mins'], 'over') +
+                        dgNumCell_(r['On-time content (count)']) +
+                        dgNumCell_(r['Late content (count)'], 'over') +
+                        '</tr>';
+                }).join('');
+                wrap.innerHTML = table(
+                    ['Month','Trainer','Plan mins','Leave','Adj Plan','Target hit?','In-plan actual','Used mins','Prod %','Shortfall mins','Overstay mins','Content Prod %','Content Overstay','On time','Late'],
+                    bodyP
+                );
+            }
+        }
+
+        function openPlanActualExportModal() {
+            var modal = document.getElementById('planActualExportModal');
+            if (!modal) return;
+            var monthEl = document.getElementById('dashKpiMonth');
+            var monthKey = (monthEl && monthEl.value) ? monthEl.value : '';
+            if (!monthKey) {
+                var n = new Date();
+                monthKey = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+            }
+            var mp = document.getElementById('paMonthPick');
+            var mf = document.getElementById('paMonthFrom');
+            var mt = document.getElementById('paMonthTo');
+            var yp = document.getElementById('paYearPick');
+            if (mp) mp.value = monthKey;
+            if (mf) mf.value = monthKey;
+            if (mt) mt.value = monthKey;
+            if (yp) yp.value = monthKey.split('-')[0] || String(new Date().getFullYear());
+            var radios = document.querySelectorAll('input[name="paCoverage"]');
+            for (var i = 0; i < radios.length; i++) if (radios[i].value === 'month') radios[i].checked = true;
+            paCoverageChanged();
+            modal.style.display = 'flex';
+        }
+        function closePlanActualExportModal() {
+            var modal = document.getElementById('planActualExportModal');
+            if (modal) modal.style.display = 'none';
+        }
+        function paCoverageChanged() {
+            var mode = 'month';
+            var radios = document.querySelectorAll('input[name="paCoverage"]');
+            for (var i = 0; i < radios.length; i++) if (radios[i].checked) mode = radios[i].value;
+            var mw = document.getElementById('paMonthWrap');
+            var rw = document.getElementById('paRangeWrap');
+            var yw = document.getElementById('paYearWrap');
+            if (mw) mw.style.display = mode === 'month' ? '' : 'none';
+            if (rw) rw.style.display = mode === 'range' ? '' : 'none';
+            if (yw) yw.style.display = mode === 'year' ? '' : 'none';
+        }
+        function paMonthMatchesCell_(cell, monthKey) {
+            if (!monthKey) return true;
+            if (typeof skMonthMatches === 'function') return skMonthMatches(cell, monthKey);
+            if (typeof ovMonthMatches === 'function') return ovMonthMatches(cell, monthKey);
+            var c = String(cell || '').trim();
+            if (!c) return false;
+            if (/^\d{4}-\d{2}/.test(c)) return c.substring(0, 7) === monthKey;
+            var names = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+            var idx = names.indexOf(c.toLowerCase().substring(0, 3));
+            if (idx === -1) return false;
+            var y = /(\d{4})/.exec(c);
+            var kp = monthKey.split('-');
+            if (y && y[1] !== kp[0]) return false;
+            return (idx + 1) === parseInt(kp[1], 10);
+        }
+        function paMonthKeyFromDate_(v) {
+            if (typeof skMonthKey === 'function') { var k = skMonthKey(v); if (k) return k; }
+            if (typeof ovMonthKeyFromDate === 'function') { var k2 = ovMonthKeyFromDate(v); if (k2) return k2; }
+            var s = String(v === undefined || v === null ? '' : v).trim();
+            var m = /^(\d{4})-(\d{2})/.exec(s);
+            if (m) return m[1] + '-' + m[2];
+            var d = new Date(s);
+            if (!isNaN(d.getTime())) return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            return '';
+        }
+        function paMonthKeysInSet_(mk, set) {
+            if (!mk || !set || !set.length) return false;
+            return set.indexOf(mk) !== -1;
+        }
+        function paExpandMonthKeys_(mode, monthKey, year, fromKey, toKey) {
+            var keys = [];
+            function add(y, m) { keys.push(y + '-' + String(m).padStart(2, '0')); }
+            if (mode === 'year') {
+                for (var m = 1; m <= 12; m++) add(+year, m);
+            } else if (mode === 'range') {
+                var a = String(fromKey || '').trim();
+                var b = String(toKey || '').trim();
+                if (!/^\d{4}-\d{2}$/.test(a)) a = monthKey;
+                if (!/^\d{4}-\d{2}$/.test(b)) b = a;
+                if (a > b) { var t = a; a = b; b = t; }
+                var y1 = +a.slice(0, 4), m1 = +a.slice(5, 7);
+                var y2 = +b.slice(0, 4), m2 = +b.slice(5, 7);
+                var y = y1, m = m1, guard = 0;
+                while ((y < y2 || (y === y2 && m <= m2)) && guard < 120) {
+                    add(y, m);
+                    m++; if (m > 12) { m = 1; y++; }
+                    guard++;
+                }
+            } else {
+                keys = [/^\d{4}-\d{2}$/.test(monthKey) ? monthKey : (function () {
+                    var n = new Date();
+                    return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+                })()];
+            }
+            return keys;
+        }
+        function paFilterMonthlyPlan_(list, monthKeys) {
+            list = Array.isArray(list) ? list : [];
+            return list.filter(function (r) {
+                var cell = r && (r['MONTH'] != null ? r['MONTH'] : (r['Month'] != null ? r['Month'] : r['month']));
+                for (var i = 0; i < monthKeys.length; i++) {
+                    if (paMonthMatchesCell_(cell, monthKeys[i])) return true;
+                }
+                return false;
+            });
+        }
+        function paFilterDailyObjs_(objs, monthKeys) {
+            objs = Array.isArray(objs) ? objs : [];
+            return objs.filter(function (r) {
+                var raw = (r && (r['Date Submitted'] != null ? r['Date Submitted'] : (r['DATE SUBMITTED'] != null ? r['DATE SUBMITTED'] : (r['Submitted D'] != null ? r['Submitted D'] : r['DATE'])))) || '';
+                var mk = paMonthKeyFromDate_(raw);
+                return paMonthKeysInSet_(mk, monthKeys);
+            });
+        }
+        function paSheetFromObjects_(wb, name, rows) {
+            var ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1, showGridLines: false }] });
+            if (!rows || !rows.length) { ws.addRow(['(no rows for selected coverage)']); return ws; }
+            var preferred = ['NS+ USER ID','EMAIL','MONTH','YEAR','Date Submitted','CATEGORY','CATEGORY 2','TITLE','PLAN [Title]','ACTUAL [Title]','FORMAT','FREQUENCY PER MONTH','DURATION PER MIN','START TIME','TIME ENDED','REMARKS','STATUS','DEADLINE','GEO AREA','Employee No.','Submitted By','Reference No.'];
+            var keySet = {};
+            rows.forEach(function (r) {
+                Object.keys(r || {}).forEach(function (k) {
+                    if (k && k.charAt(0) !== '_' && k !== '__mRaw') keySet[k] = true;
+                });
+            });
+            var headers = [];
+            preferred.forEach(function (h) { if (keySet[h]) { headers.push(h); delete keySet[h]; } });
+            Object.keys(keySet).sort().forEach(function (h) { headers.push(h); });
+            paWriteStyledTable_(ws, headers, rows.map(function (r) {
+                var o = {}; headers.forEach(function (h) {
+                    var v = r[h];
+                    o[h] = (v instanceof Date && !isNaN(v.getTime())) ? v : (v === undefined || v === null ? '' : v);
+                });
+                return o;
+            }), { theme: 'data' });
+            return ws;
+        }
+        function paWriteStyledTable_(ws, headers, rows, opt) {
+            opt = opt || {};
+            var theme = opt.theme || 'summary';
+            var thin = { style: 'thin', color: { argb: 'FFCBD5E1' } };
+            var border = { top: thin, left: thin, bottom: thin, right: thin };
+            var headFill = theme === 'data' ? 'FF334155' : (theme === 'tim' ? 'FF0F766E' : (theme === 'prod' ? 'FF7C3AED' : 'FF1D4ED8'));
+            var headFont = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+            var bodyFont = { name: 'Calibri', size: 11 };
+            var altFill = 'FFF1F5F9';
+            var title = opt.title || '';
+            var r = 1;
+            if (title) {
+                ws.mergeCells(1, 1, 1, headers.length);
+                var tc = ws.getCell(1, 1);
+                tc.value = title;
+                tc.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF0F172A' } };
+                tc.alignment = { vertical: 'middle', horizontal: 'left' };
+                ws.getRow(1).height = 22;
+                r = 2;
+                if (opt.subtitle) {
+                    ws.mergeCells(2, 1, 2, headers.length);
+                    var sc = ws.getCell(2, 1);
+                    sc.value = opt.subtitle;
+                    sc.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
+                    r = 3;
+                }
+            }
+            var headerRow = r;
+            headers.forEach(function (h, i) {
+                var c = ws.getCell(headerRow, i + 1);
+                c.value = h;
+                c.font = headFont;
+                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headFill } };
+                c.border = border;
+                c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+            });
+            ws.getRow(headerRow).height = 28;
+            ws.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: headers.length } };
+            ws.views = [{ state: 'frozen', ySplit: headerRow, showGridLines: false }];
+
+            function isPctCol(h) { return /%|Achievement|Productivity|Accuracy|Efficiency|Timeliness/.test(String(h)); }
+            function isNumCol(h) { return /Days|mins|min|Leave|Working|Count|Overstay|shortfall|Duration|TIM|Delay|Resubmit|Target|Own|Proof|Revision|On Time|Awaiting/i.test(String(h)) && !isPctCol(h); }
+
+            (rows || []).forEach(function (row, ri) {
+                var rr = headerRow + 1 + ri;
+                headers.forEach(function (h, i) {
+                    var c = ws.getCell(rr, i + 1);
+                    var v = row[h];
+                    if (v === undefined || v === null) v = '';
+                    c.value = v;
+                    c.font = bodyFont;
+                    c.border = border;
+                    c.alignment = { vertical: 'middle', horizontal: (isNumCol(h) || isPctCol(h)) ? 'center' : 'left', wrapText: false };
+                    if (ri % 2 === 1) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: altFill } };
+
+                    // Conditional colors
+                    var hs = String(h);
+                    var num = (typeof v === 'number') ? v : parseFloat(v);
+                    if (!isNaN(num)) {
+                        if (/Days Left \(shortfall\)|Shortfall mins/i.test(hs) && num > 0) {
+                            c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFB91C1C' } };
+                            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+                        } else if (/Overstay/i.test(hs) && num > 0) {
+                            c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFC2410C' } };
+                            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEDD5' } };
+                        } else if (/Achievement %|Productivity %/i.test(hs)) {
+                            if (num >= 100) {
+                                c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF047857' } };
+                                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+                            } else if (num >= 80) {
+                                c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFB45309' } };
+                                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+                            } else if (num > 0) {
+                                c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFB91C1C' } };
+                                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+                            }
+                        }
+                    }
+                    if (/Status/i.test(hs)) {
+                        var s = String(v || '').toLowerCase();
+                        if (s === 'done' || s === 'on time' || s === 'yes') {
+                            c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF047857' } };
+                            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+                        } else if (s.indexOf('progress') !== -1 || s === 'not submitted') {
+                            c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFB45309' } };
+                            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+                        } else if (s === 'not done' || s === 'late' || s === 'no') {
+                            c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFB91C1C' } };
+                            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+                        }
+                    }
+                });
+            });
+
+            headers.forEach(function (h, i) {
+                var maxLen = String(h).length;
+                (rows || []).slice(0, 80).forEach(function (row) {
+                    var s = String(row[h] === undefined || row[h] === null ? '' : row[h]);
+                    if (s.length > maxLen) maxLen = s.length;
+                });
+                ws.getColumn(i + 1).width = Math.min(36, Math.max(11, maxLen + 2));
+            });
+            return headerRow;
+        }
+        function paSheetFromArray_(wb, name, headers, rows, styleOpt) {
+            var ws = wb.addWorksheet(name, { views: [{ showGridLines: false }] });
+            paWriteStyledTable_(ws, headers, rows || [], styleOpt || { theme: 'summary', title: name });
+            return ws;
+        }
+        function paDaysRound_(mins) {
+            if (!(mins > 0)) return 0;
+            return Math.round((mins / 480) * 100) / 100;
+        }
+        function paTrainerName_(key, email) {
+            // Name only in Excel Trainer column (no email suffix)
+            var trainers = Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : [];
+            var tr = trainers.find(function (t) {
+                return t && (typeof skNorm === 'function' ? skNorm(t.email) : String(t.email || '').trim().toLowerCase()) === key;
+            });
+            var nm = tr ? String(tr.name || '').trim() : '';
+            if (nm) return nm;
+            // Fallback: strip "Name · email" / "Name - email" if only a display string is known
+            var s = String(email || key || '').trim();
+            var m = s.match(/^(.+?)\s*[·\-–—]\s*\S+@\S+/);
+            if (m && m[1].trim()) return m[1].trim();
+            if (s.indexOf('@') !== -1) {
+                // last resort: local-part of email looks ugly — keep blank-ish readable label
+                var local = s.split('@')[0];
+                return local || s;
+            }
+            return s;
+        }
+        function paBuildDaysGap_(monthKeys) {
+            var summary = [], lines = [];
+            monthKeys.forEach(function (monthKey) {
+                var mp = (Array.isArray(monthlyPlanDataGlobal) ? monthlyPlanDataGlobal : []).filter(function (r) {
+                    return paMonthMatchesCell_(r && (r['MONTH'] != null ? r['MONTH'] : r['Month']), monthKey);
+                });
+                var byUser = {};
+                mp.forEach(function (r) {
+                    var uid = '';
+                    if (typeof skPlanUserKey === 'function') uid = skPlanUserKey(r);
+                    else if (typeof skNorm === 'function') uid = skNorm(r['NS+ USER ID'] || r['EMAIL'] || r['NS+ USER ID / Email'] || '');
+                    else uid = String(r['NS+ USER ID'] || r['EMAIL'] || '').trim().toLowerCase();
+                    if (!uid) return;
+                    if (!byUser[uid]) byUser[uid] = { email: String(r['NS+ USER ID'] || r['EMAIL'] || uid), lines: [], pm: 0, bk: { CONTENT: { p: 0, a: 0 }, TRAINING: { p: 0, a: 0 }, TASK: { p: 0, a: 0 }, OTHERS: { p: 0, a: 0 } } };
+                    var pair = (typeof sepcoNormalizeCatPair === 'function') ? sepcoNormalizeCatPair(r) : { cat: String(r['CATEGORY'] || '').toUpperCase(), cat2: String(r['CATEGORY 2'] || '') };
+                    var bucket = pair.cat || 'OTHERS';
+                    if (['CONTENT','TRAINING','TASK','OTHERS'].indexOf(bucket) === -1) bucket = 'OTHERS';
+                    var rawF = String(r['FREQUENCY PER MONTH'] || r['FREQUENCY'] || '').replace(/[^0-9.\-]/g, '');
+                    var f = rawF === '' ? 1 : (parseFloat(rawF) || 0);
+                    if (f <= 0) return;
+                    if (typeof skEffFreq === 'function') f = skEffFreq(r, f, uid, monthKey);
+                    var d = parseFloat(String(r['DURATION PER MIN'] || r['DURATION'] || '').replace(/,/g, ''));
+                    if (isNaN(d) || d <= 0) d = 480;
+                    var planMins = d * f;
+                    var title = String(r['TITLE'] || r['PLAN [Title]'] || r['ACTUAL [Title]'] || '').trim();
+                    byUser[uid].lines.push({ bucket: bucket, cat2: pair.cat2 || '', title: title, planMins: planMins, actualMins: 0 });
+                    byUser[uid].pm += planMins;
+                    if (byUser[uid].bk[bucket]) byUser[uid].bk[bucket].p += planMins;
+                });
+                Object.keys(byUser).forEach(function (uid) {
+                    var u = byUser[uid];
+                    var leaveN = 0;
+                    try {
+                        var X = (typeof SK_EXTRA !== 'undefined' && SK_EXTRA[uid]) || null;
+                        if (X && Array.isArray(X.leaves)) {
+                            leaveN = X.leaves.filter(function (l) {
+                                return String((l && l.status) || 'Approved').toLowerCase() === 'approved' && (typeof skMonthKey === 'function' ? skMonthKey(l.date) === monthKey : true);
+                            }).length;
+                        }
+                    } catch (eL) {}
+                    var pe = null;
+                    try { if (typeof skProdEff === 'function') pe = skProdEff(uid, monthKey, paTrainerName_(uid, u.email)); } catch (eP) {}
+                    var netMins = Math.max(0, u.pm - leaveN * 480);
+                    var actMins = pe ? (pe.inMins || 0) : 0;
+                    var extraMins = pe ? (pe.extraMins || 0) : 0;
+                    try {
+                        var D = (typeof skDailyObjects === 'function') ? skDailyObjects() : { actualObjs: [] };
+                        var acts = (D.actualObjs || []).filter(function (r) {
+                            return r._u === uid && paMonthKeyFromDate_(r['Date Submitted'] || r['DATE']) === monthKey;
+                        });
+                        u.lines.forEach(function (ln) {
+                            var nt = (typeof skNormTitle === 'function') ? skNormTitle(ln.title) : String(ln.title || '').toLowerCase();
+                            var sum = 0;
+                            acts.forEach(function (a) {
+                                var at = a['TITLE'] || a['ACTUAL [Title]'] || a['PLAN [Title]'] || '';
+                                var ant = (typeof skNormTitle === 'function') ? skNormTitle(at) : String(at || '').toLowerCase();
+                                if (nt && ant && (nt === ant || nt.indexOf(ant) !== -1 || ant.indexOf(nt) !== -1)) {
+                                    var dm = parseFloat(a['DURATION PER MIN']);
+                                    if (!isNaN(dm) && dm > 0) sum += dm;
+                                }
+                            });
+                            ln.actualMins = sum;
+                            if (u.bk[ln.bucket]) u.bk[ln.bucket].a += sum;
+                        });
+                        if (!pe) {
+                            var lineSum = u.lines.reduce(function (s, ln) { return s + (ln.actualMins || 0); }, 0);
+                            if (lineSum > 0) actMins = lineSum;
+                        }
+                    } catch (eA) {}
+                    var daysLeft = Math.max(0, netMins - actMins);
+                    var overstay = Math.max(0, actMins - netMins);
+                    var ach = netMins > 0 ? Math.round((Math.min(actMins, netMins) / netMins) * 1000) / 10 : (actMins > 0 ? 100 : 0);
+                    summary.push({
+                        Month: monthKey, Trainer: paTrainerName_(uid, u.email),
+                        'Working Days': (typeof skWorkingDays === 'function') ? skWorkingDays(monthKey) : '',
+                        'Plan Days': paDaysRound_(u.pm), 'Leave / Absent (days)': leaveN, 'Net Plan Days': paDaysRound_(netMins),
+                        'Actual Days (in plan)': paDaysRound_(actMins), 'Days Short (shortfall)': paDaysRound_(daysLeft),
+                        'Overstay Days (actual > net plan)': paDaysRound_(overstay), 'Achievement %': ach,
+                        'Not in Plan (days)': paDaysRound_(extraMins),
+                        'CONTENT Plan Days': paDaysRound_(u.bk.CONTENT.p), 'CONTENT Actual Days': paDaysRound_(u.bk.CONTENT.a),
+                        'TRAINING Plan Days': paDaysRound_(u.bk.TRAINING.p), 'TRAINING Actual Days': paDaysRound_(u.bk.TRAINING.a),
+                        'TASK Plan Days': paDaysRound_(u.bk.TASK.p), 'TASK Actual Days': paDaysRound_(u.bk.TASK.a),
+                        'OTHERS Plan Days': paDaysRound_(u.bk.OTHERS.p), 'OTHERS Actual Days': paDaysRound_(u.bk.OTHERS.a),
+                        'Plan mins': Math.round(u.pm), 'Actual mins (in plan)': Math.round(actMins), 'Extra mins (not in plan)': Math.round(extraMins)
+                    });
+                    u.lines.forEach(function (ln) {
+                        var left = Math.max(0, ln.planMins - (ln.actualMins || 0));
+                        var ov = Math.max(0, (ln.actualMins || 0) - ln.planMins);
+                        var p = ln.planMins > 0 ? Math.round(((ln.actualMins || 0) / ln.planMins) * 1000) / 10 : '';
+                        var st = (ln.actualMins || 0) >= ln.planMins - 0.5 ? 'Done' : ((ln.actualMins || 0) > 0 ? 'In progress' : 'Not done');
+                        lines.push({
+                            Month: monthKey, Trainer: paTrainerName_(uid, u.email), Category: ln.bucket, 'Category 2': ln.cat2, Title: ln.title,
+                            'Plan Days': paDaysRound_(ln.planMins), 'Actual Days': paDaysRound_(ln.actualMins || 0),
+                            'Days Short (shortfall)': paDaysRound_(left), 'Overstay Days': paDaysRound_(ov), 'Achievement %': p,
+                            'Plan mins': Math.round(ln.planMins), 'Actual mins': Math.round(ln.actualMins || 0), Status: st
+                        });
+                    });
+                });
+            });
+            return { summary: summary, lines: lines };
+        }
+        function paBuildRcodeTim_(monthKeys) {
+            var rows = [];
+            var trainers = Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : [];
+            monthKeys.forEach(function (monthKey) {
+                trainers.forEach(function (t) {
+                    if (!t) return;
+                    var key = typeof skNorm === 'function' ? skNorm(t.email) : String(t.email || '').trim().toLowerCase();
+                    if (!key) return;
+                    var name = String(t.name || '').trim() || t.email || key;
+                    var pe = null;
+                    try { if (typeof skProdEff === 'function') pe = skProdEff(key, monthKey, name); } catch (e) {}
+                    if (!pe || !Array.isArray(pe.tlRows)) return;
+                    var today = new Date(Date.now() + 8 * 3600000).toISOString().substring(0, 10);
+                    pe.tlRows.forEach(function (x) {
+                        var st = null;
+                        try { if (typeof tlStatusSk === 'function') st = tlStatusSk(x, today); } catch (e2) {}
+                        var rec = null;
+                        try { if (typeof tlRcodeRec === 'function') rec = tlRcodeRec(x.cat) || tlRcodeRec(x.title); } catch (e3) {}
+                        var rcodeDur = rec && rec.duration != null ? Number(rec.duration) : '';
+                        var rcodeTim = (x.days != null && x.days > 0) ? x.days : (rec && rec.timDays != null ? Number(rec.timDays) : '');
+                        var v = x.v || {}, info = x.info || {};
+                        var delay = st ? st.delay : (v.total || 0);
+                        var status = st ? st.status : (x.apr ? (v.late ? 'Late' : 'On time') : 'Not submitted');
+                        rows.push({
+                            Month: monthKey, Trainer: name, Title: x.title || '', Category: x.cat || '',
+                            'In Monthly Plan': x.plan ? 'Yes' : 'No', 'RCODE Duration (min)': rcodeDur, 'RCODE / TIM Days': rcodeTim,
+                            'Start Date': info.start || info.sd || '', 'Submit Deadline': v.submitDeadline || '',
+                            'Approval Deadline': v.approvalDeadline || '', 'Approval Date': x.apr || '', Status: status,
+                            'Delay Days (overstay vs TIM)': delay > 0 ? delay : 0, 'Deadline Source': v.src || '',
+                            'Resubmit Days': (v.resubDays != null ? v.resubDays : (info.resub || 0))
+                        });
+                    });
+                });
+            });
+            return rows;
+        }
+        function paBuildProdSim_(monthKeys) {
+            var rows = [];
+            var trainers = Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : [];
+            monthKeys.forEach(function (monthKey) {
+                trainers.forEach(function (t) {
+                    if (!t) return;
+                    var key = typeof skNorm === 'function' ? skNorm(t.email) : String(t.email || '').trim().toLowerCase();
+                    if (!key) return;
+                    var name = String(t.name || '').trim() || t.email || key;
+                    var pe = null;
+                    try { if (typeof skProdEff === 'function') pe = skProdEff(key, monthKey, name); } catch (e) {}
+                    if (!pe) return;
+                    var prodPct = (pe.productivity == null || isNaN(pe.productivity)) ? '' : Math.round(pe.productivity * 1000) / 10;
+                    var overstayMins = Math.max(0, (pe.loggedMins || 0) - (pe.adjPlan || 0));
+                    var shortMins = Math.max(0, (pe.adjPlan || 0) - (pe.usedMins || 0));
+                    var peC = null;
+                    try { peC = skProdEff(key, monthKey, name, 'CONTENT'); } catch (e2) {}
+                    var contentProd = (peC && peC.productivity != null && !isNaN(peC.productivity)) ? Math.round(peC.productivity * 1000) / 10 : '';
+                    var contentOver = peC ? Math.max(0, (peC.loggedMins || 0) - (peC.adjPlan || 0)) : 0;
+                    rows.push({
+                        Month: monthKey, Trainer: name,
+                        'Designated work-day mins (480×work days)': Math.round(pe.designated || 0),
+                        'Plan mins (Monthly Plan)': Math.round(pe.planMins || 0), 'Leave days': pe.leaveDays || 0,
+                        'Adj Plan mins (after leave)': Math.round(pe.adjPlan || 0), 'Plan target hit?': pe.planHit ? 'Yes' : 'No',
+                        'In-plan actual mins': Math.round(pe.inMins || 0), 'Extra mins (not in plan)': Math.round(pe.extraMins || 0),
+                        'Bonus mins (approved content outside plan)': Math.round(pe.bonusMins || 0),
+                        'Used mins (productivity numerator)': Math.round(pe.usedMins || 0),
+                        'Logged mins (in + extra)': Math.round(pe.loggedMins || 0), 'Productivity %': prodPct,
+                        'Shortfall mins (adj plan − used)': Math.round(shortMins),
+                        'Overstay mins (logged − adj plan)': Math.round(overstayMins),
+                        'Content Productivity %': contentProd, 'Content Overstay mins': Math.round(contentOver),
+                        'On-time content (count)': pe.onTime || 0, 'Late content (count)': pe.late || 0
+                    });
+                });
+            });
+            return rows;
+        }
+        async function downloadPlanActualExcel() {
+            var btn = document.getElementById('paExportGoBtn');
+            var label = btn ? btn.textContent : '';
+            var busy = function (on, txt) { if (btn) { btn.disabled = on; if (txt) btn.textContent = txt; } };
+            try {
+                busy(true, 'Preparing…');
+                var mode = 'month';
+                var radios = document.querySelectorAll('input[name="paCoverage"]');
+                for (var i = 0; i < radios.length; i++) if (radios[i].checked) mode = radios[i].value;
+                var monthKey = (document.getElementById('paMonthPick') || {}).value || '';
+                var fromKey = (document.getElementById('paMonthFrom') || {}).value || '';
+                var toKey = (document.getElementById('paMonthTo') || {}).value || '';
+                var year = String((document.getElementById('paYearPick') || {}).value || '').trim();
+                if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+                    var n = new Date();
+                    monthKey = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+                }
+                if (!/^\d{4}$/.test(year)) year = monthKey.split('-')[0];
+                var monthKeys = paExpandMonthKeys_(mode, monthKey, year, fromKey, toKey);
+                if (!monthKeys.length) { alert('No months selected.'); return; }
+
+                try {
+                    if (typeof skCallApi === 'function') {
+                        var fresh = await skCallApi({ action: 'getSpecializedTrainers', t: Date.now() });
+                        if (fresh && fresh.success && Array.isArray(fresh.trainers) && fresh.trainers.length) specializedTrainersGlobal = fresh.trainers;
+                    }
+                } catch (e0) {}
+                if (!window.TL_RCODE && typeof tlLoadRcode === 'function') { try { await tlLoadRcode(); } catch (eR) {} }
+                if (typeof skDailyObjects === 'function') skDailyObjects();
+                if (typeof skLoadExtras === 'function') {
+                    var ukeys = (Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : []).map(function (t) {
+                        return typeof skNorm === 'function' ? skNorm(t && t.email) : String((t && t.email) || '').trim().toLowerCase();
+                    }).filter(Boolean);
+                    try { skLoadExtras(ukeys); } catch (e1) {}
+                }
+
+                var mpRows = paFilterMonthlyPlan_(monthlyPlanDataGlobal, monthKeys);
+                var D = (typeof skDailyObjects === 'function') ? skDailyObjects() : { planObjs: [], actualObjs: [] };
+                var planRows = paFilterDailyObjs_(D.planObjs || [], monthKeys);
+                var actualRows = paFilterDailyObjs_(D.actualObjs || [], monthKeys);
+                var gap = paBuildDaysGap_(monthKeys);
+                var timRows = paBuildRcodeTim_(monthKeys);
+                var prodRows = paBuildProdSim_(monthKeys);
+
+                var coverLabel = mode === 'year' ? ('Full year ' + year)
+                    : (mode === 'range' ? (monthKeys[0] + ' → ' + monthKeys[monthKeys.length - 1]) : monthKeys[0]);
+
+                var ExcelJS = await skLoadExcelJs_();
+                var wb = new ExcelJS.Workbook();
+                wb.creator = 'Training Portal'; wb.created = new Date();
+
+                paSheetFromArray_(wb, 'Days Gap (Plan vs Actual)', [
+                    'Month','Trainer','Working Days','Plan Days','Leave / Absent (days)','Net Plan Days',
+                    'Actual Days (in plan)','Days Short (shortfall)','Overstay Days (actual > net plan)','Achievement %',
+                    'Not in Plan (days)','CONTENT Plan Days','CONTENT Actual Days','TRAINING Plan Days','TRAINING Actual Days',
+                    'TASK Plan Days','TASK Actual Days','OTHERS Plan Days','OTHERS Actual Days',
+                    'Plan mins','Actual mins (in plan)','Extra mins (not in plan)'
+                ], gap.summary, { theme: 'summary', title: 'Days Gap — Plan vs Actual', subtitle: 'Coverage: ' + coverLabel + ' · Red = shortfall · Orange = overstay · Green/Amber/Red on Achievement %' });
+
+                paSheetFromArray_(wb, 'Plan Lines (Days Left)', [
+                    'Month','Trainer','Category','Category 2','Title','Plan Days','Actual Days',
+                    'Days Short (shortfall)','Overstay Days','Achievement %','Plan mins','Actual mins','Status'
+                ], gap.lines, { theme: 'summary', title: 'Plan Lines — Days Left per item', subtitle: 'Coverage: ' + coverLabel });
+
+                paSheetFromArray_(wb, 'Content RCODE + TIM', [
+                    'Month','Trainer','Title','Category','In Monthly Plan','RCODE Duration (min)','RCODE / TIM Days',
+                    'Start Date','Submit Deadline','Approval Deadline','Approval Date','Status',
+                    'Delay Days (overstay vs TIM)','Deadline Source','Resubmit Days'
+                ], timRows, { theme: 'tim', title: 'Content length (RCODE) + Time in Motion', subtitle: 'Coverage: ' + coverLabel + ' · Delay Days = overstay vs TIM deadline' });
+
+                paSheetFromArray_(wb, 'Productivity Simulation', [
+                    'Month','Trainer','Designated work-day mins (480×work days)','Plan mins (Monthly Plan)',
+                    'Leave days','Adj Plan mins (after leave)','Plan target hit?',
+                    'In-plan actual mins','Extra mins (not in plan)','Bonus mins (approved content outside plan)',
+                    'Used mins (productivity numerator)','Logged mins (in + extra)','Productivity %',
+                    'Shortfall mins (adj plan − used)','Overstay mins (logged − adj plan)',
+                    'Content Productivity %','Content Overstay mins','On-time content (count)','Late content (count)'
+                ], prodRows, { theme: 'prod', title: 'Productivity & overstay simulation', subtitle: 'Coverage: ' + coverLabel + ' · Same rules as portal skProdEff' });
+
+                paSheetFromObjects_(wb, 'Monthly Plan', mpRows);
+                paSheetFromObjects_(wb, 'Task Plan', planRows);
+                paSheetFromObjects_(wb, 'Task Actual', actualRows);
+
+                var wsMeta = wb.addWorksheet('_Export Info', { views: [{ showGridLines: false }] });
+                wsMeta.getCell(1, 1).value = 'Field'; wsMeta.getCell(1, 2).value = 'Value';
+                wsMeta.getRow(1).font = { bold: true };
+                [
+                    ['Coverage mode', mode],
+                    ['Coverage label', coverLabel],
+                    ['Months included', monthKeys.join(', ')],
+                    ['Days Gap rows', gap.summary.length],
+                    ['Plan line rows', gap.lines.length],
+                    ['Content TIM rows', timRows.length],
+                    ['Productivity rows', prodRows.length],
+                    ['Monthly Plan rows', mpRows.length],
+                    ['Task Plan rows', planRows.length],
+                    ['Task Actual rows', actualRows.length],
+                    ['Formulas', 'Plan Days = Duration×Frequency÷480 · Actual Days = matched daily duration÷480 · Net Plan = Plan − Leave×480 · Shortfall = max(0, Net−Actual) · Overstay = max(0, Actual−Net) · Content length = RCODE TOTAL DURATION (min) or TIM days · Deadline = start + TIM · Productivity = Used mins ÷ Adj Plan mins']
+                ].forEach(function (pair, i) {
+                    wsMeta.getCell(i + 2, 1).value = pair[0];
+                    wsMeta.getCell(i + 2, 2).value = pair[1];
+                });
+                wsMeta.getColumn(1).width = 22; wsMeta.getColumn(2).width = 100;
+
+                var buf = await wb.xlsx.writeBuffer();
+                var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                var fname = mode === 'year' ? ('STs_PlanActual_' + year + '.xlsx')
+                    : (mode === 'range' ? ('STs_PlanActual_' + monthKeys[0] + '_to_' + monthKeys[monthKeys.length - 1] + '.xlsx')
+                    : ('STs_PlanActual_' + monthKeys[0] + '.xlsx'));
+                a.download = fname;
+                document.body.appendChild(a); a.click();
+                setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+                closePlanActualExportModal();
+            } catch (err) {
+                console.error(err);
+                alert('Could not build the Plan/Actual Excel: ' + (err && err.message ? err.message : err));
+            } finally {
+                busy(false, label || 'Download Excel');
+            }
+        }
+
         async function downloadKpiTemplate() {
             var btn = document.getElementById('kpiTemplateBtn');
             var label = btn ? btn.textContent : '';
@@ -8582,7 +9502,7 @@ function mineAnswer() {
       '- (W/o revisions ' + s.woRev + ') ÷ Target ' + s.target + ' → **Efficiency ' + pct(s.efficiency) + '**\n' +
       '- Daily actual ' + Math.round(s.dailyActualMins) + ' ÷ daily plan ' + Math.round(s.dailyPlanMins) + ' mins → **Timeliness ' + pct(s.timeliness) + '**\n' +
       '- Counted ' + Math.round(s.countedActualMins) + ' ÷ (plan ' + Math.round(s.monthlyPlanMins) + ' − leave ' + s.leaveDays + '×480 = ' + Math.round(s.adjustedPlanMins) + ') → **Productivity ' + pct(s.productivity) + '**' +
-        (s.planMeetsDesignated ? ' (abot ang Designated Minutes, puwedeng >100%)' : ' (kulang ang plan sa Designated ' + Math.round(s.designatedMins) + ' mins → naka-cap sa 100%)') + '\n' +
+        (s.planMeetsDesignated ? ' (abot ang Designated Minutes, puwedeng >100%)' : ' (shortfall ang plan sa Designated ' + Math.round(s.designatedMins) + ' mins → naka-cap sa 100%)') + '\n' +
       '- Total weighted score: **' + pct(s.totalScore) + '**';
 }
 
