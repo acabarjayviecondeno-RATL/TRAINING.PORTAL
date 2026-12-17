@@ -8323,7 +8323,7 @@ function mpApprovalCell(slots) {
                         if (s === 'done' || s === 'on time' || s === 'yes' || s === 'approved') {
                             c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF047857' } };
                             c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
-                        } else if (s.indexOf('progress') !== -1 || s === 'not submitted' || s.indexOf('pending') === 0 || s.indexOf('partial') === 0) {
+                        } else if (s.indexOf('progress') !== -1 || s === 'not submitted' || s.indexOf('pending') === 0 || s.indexOf('partial') === 0 || s.indexOf('no approval') === 0) {
                             c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFB45309' } };
                             c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
                         } else if (s === 'not done' || s === 'late' || s === 'no' || s === 'rejected') {
@@ -8572,6 +8572,16 @@ function mpApprovalCell(slots) {
                     if (!(k.targetRaw > 0) && !appr.length && !others.length) return;
                     var nm = String(name).toUpperCase();
                     var ownN = 0, proofN = 0, revSum = 0, rejN = 0, pendN = 0, nsN = 0;
+                    // timeliness per plan title = same rows / verdict as the KPI On Time (Content RCODE + TIM): approval date vs approval deadline
+                    var tlMap = {};
+                    try {
+                        var peT = skProdEff(userKey, monthKey, name);
+                        var todayT = new Date(Date.now() + 8 * 3600000).toISOString().substring(0, 10);
+                        (peT && peT.tlRows || []).forEach(function (x) {
+                            var st = null; try { st = tlStatusSk(x, todayT); } catch (eS) {}
+                            tlMap[skNormTitle(x.title)] = { x: x, st: st };
+                        });
+                    } catch (eT) {}
                     var order = { Approved: 0, Rejected: 1, Pending: 2, 'Not submitted': 3 };
                     var all = appr.map(function (it) { return Object.assign({ status: 'Approved' }, it); }).concat(others);
                     all.forEach(function (it, i) { it._i = i; });
@@ -8585,13 +8595,18 @@ function mpApprovalCell(slots) {
                         if (isAp) { if (it.type === 'Proofread') proofN++; else ownN++; }
                         else if (isRej) rejN++; else if (isNs) nsN++; else pendN++;
                         revSum += (it.revs || 0);
+                        var tl = tlMap[skNormTitle(it.planTitle || it.file)] || null;
+                        var tlv = tl && tl.x && tl.x.v ? tl.x.v : null;
+                        var aprShown = it.aprDate || (tl && tl.x && tl.x.apr) || '';
+                        var noApr = isAp && tlv && !aprShown;   // approved in the system but the Daily Actual has no APPROVAL DATE yet -> cannot judge (KPI On Time does not count it either)
+                        var tlStatus = !tl ? 'No deadline' : (!tlv ? 'No deadline' : (noApr ? 'No approval date' : (tl.st ? tl.st.status : '')));
                         list.push({
                             Month: monthKey, Trainer: nm, 'Employee ID': empId, '#': idx + 1,
                             'File / Content Title': it.file, Category: it.category, 'Category 2': it.category2,
                             Type: it.type, 'In Monthly Plan': isAp ? (it.inPlan ? 'Yes' : 'No (Plus)') : (it.inPlan ? 'Yes' : 'No'), 'Matched Plan Title': it.planTitle,
                             'Approval Status': it.status,
                             'Upload Date': it.uploadDate, 'First Submitted': it.firstSubmitted, 'Month Coverage': it.coverage,
-                            'Approval Date (Daily Actual)': it.aprDate, 'Duration (min)': Math.round(it.mins || 0),
+                            'Approval Date (Daily Actual)': aprShown, 'Submit Deadline': tlv ? (tlv.submitDeadline || '') : '', 'Approval Deadline': tlv ? (tlv.approvalDeadline || '') : '', 'Timeliness Status': tlStatus, 'Delay Days': (!noApr && tl && tl.st && tl.st.delay > 0) ? tl.st.delay : 0, 'Duration (min)': Math.round(it.mins || 0),
                             'SEPCO Rejects': it.sepcoRejects, 'RTO Rejects': it.rtoRejects, 'Revisions Counted': it.revs || 0
                         });
                     });
@@ -8770,9 +8785,9 @@ function mpApprovalCell(slots) {
 
                 paSheetFromArray_(wb, 'Content List', [
                     'Month','Trainer','Employee ID','#','File / Content Title','Category','Category 2','Type','In Monthly Plan','Matched Plan Title',
-                    'Approval Status','Upload Date','First Submitted','Month Coverage','Approval Date (Daily Actual)','Duration (min)',
+                    'Approval Status','Upload Date','First Submitted','Month Coverage','Approval Date (Daily Actual)','Submit Deadline','Approval Deadline','Timeliness Status','Delay Days','Duration (min)',
                     'SEPCO Rejects','RTO Rejects','Revisions Counted'
-                ], apprC.list, { theme: 'tim', title: 'Content — list (Approved, Rejected, Pending, Not submitted)', subtitle: 'Coverage: ' + coverLabel + ' · Approved rows = counted in the KPI (Own Content + Proofread = Total Content). Rejected / Pending files and plan items with nothing submitted are listed after them. Revisions Counted (sum of all rows) = Revisions in the KPI.' });
+                ], apprC.list, { theme: 'tim', title: 'Content — list (Approved, Rejected, Pending, Not submitted)', subtitle: 'Coverage: ' + coverLabel + ' · Approved rows = counted in the KPI (Own Content + Proofread = Total Content). Rejected / Pending files and plan items with nothing submitted are listed after them. Revisions Counted (sum of all rows) = Revisions in the KPI. Timeliness = approval date vs approval deadline (same as KPI On Time; counted once per plan title). Approved files with no APPROVAL DATE in the Daily Actual show No approval date.' });
 
                 paSheetFromObjects_(wb, 'Monthly Plan', paDecorateMonthlyPlan_(mpRows, monthKeys));
                 paSheetFromObjects_(wb, 'Task Plan', planRows, ['NS+ USER ID','Date Submitted','CATEGORY','CATEGORY 2','TITLE','PLAN [Title]','ACTUAL [Title]','DURATION PER MIN','START TIME','TIME ENDED','REMARKS']);
