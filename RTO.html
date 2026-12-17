@@ -2233,6 +2233,14 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                             <label for="paYearPick" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Year</label>
                             <input type="number" id="paYearPick" class="filter-input" min="2020" max="2099" step="1" style="width:100%; box-sizing:border-box;">
                         </div>
+                        <div id="paTrainerWrap" style="margin-bottom:12px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+                                <label style="font-size:12px; font-weight:700;">Trainers (ST) <span id="paTrainerCount" style="font-weight:400; color:var(--text-muted);"></span></label>
+                                <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;"><input type="checkbox" id="paTrainerAll" checked onchange="paTrainerToggleAll(this.checked)"> Select all</label>
+                            </div>
+                            <input type="text" id="paTrainerSearch" class="filter-input" placeholder="Search trainer name or email" oninput="paTrainerFilterList()" style="width:100%; box-sizing:border-box; margin-bottom:6px;">
+                            <div id="paTrainerList" style="max-height:170px; overflow:auto; border:1px solid var(--border-color); border-radius:8px; padding:6px 8px;"></div>
+                        </div>
                         <p style="margin:0 0 14px 0; font-size:11px; color:var(--text-muted);">Styled summary sheets use the same portal formulas (Plan Days = Duration×Freq÷480, RCODE TIM, skProdEff).</p>
                         <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
                             <button type="button" style="background:transparent; border:1px solid var(--border-color); color:var(--text-muted); padding:8px 14px;" onclick="closePlanActualExportModal()">Cancel</button>
@@ -6959,7 +6967,8 @@ function mpApprovalCell(slots) {
                     type: isProof ? 'Proofread' : 'Own Content', inPlan: !isExtra, planTitle: slot ? (slot.title || '') : '',
                     uploadDate: skDate(String(a.uploadDate || '').substring(0, 10)) || '', firstSubmitted: skDate(String(a.firstSubmitted || '').substring(0, 10)) || '',
                     coverage: String(a.monthCoverage || ''), aprDate: (da && da.apr) ? da.apr : '', mins: mins || 0,
-                    sepcoRejects: Number(a.sepcoRejects) || 0, rtoRejects: Number(a.rtoRejects) || 0, revs: 0, _a: a
+                    sepcoRejects: Number(a.sepcoRejects) || 0, rtoRejects: Number(a.rtoRejects) || 0, revs: 0, _a: a,
+                    rtoApproved: skApprDT_(a.rtoApprovedAt), sepcoApproved: skApprDT_(a.sepcoApprovedAt)
                 });
                 if (isExtra) extraCount++;
                 totalMins += mins;
@@ -7008,6 +7017,7 @@ function mpApprovalCell(slots) {
                         uploadDate: skDate(String(a.uploadDate || '').substring(0, 10)) || '', firstSubmitted: skDate(String(a.firstSubmitted || '').substring(0, 10)) || '',
                         coverage: String(a.monthCoverage || ''), aprDate: '', mins: 0,
                         sepcoRejects: Number(a.sepcoRejects) || 0, rtoRejects: Number(a.rtoRejects) || 0,
+                        rtoApproved: skApprDT_(a.rtoApprovedAt), sepcoApproved: skApprDT_(a.sepcoApprovedAt),
                         revs: rejectInKpi(a) ? apprRevCount(a) : 0, status: rej ? 'Rejected' : (String(a.status || 'Pending').trim() || 'Pending')
                     });
                 });
@@ -8126,7 +8136,51 @@ function mpApprovalCell(slots) {
             var radios = document.querySelectorAll('input[name="paCoverage"]');
             for (var i = 0; i < radios.length; i++) if (radios[i].value === 'month') radios[i].checked = true;
             paCoverageChanged();
+            paTrainerBuildList_();
             modal.style.display = 'flex';
+        }
+        function paTrainerKey_(t) {
+            return typeof skNorm === 'function' ? skNorm(t && t.email) : String((t && t.email) || '').trim().toLowerCase();
+        }
+        function paTrainerBuildList_() {
+            var box = document.getElementById('paTrainerList');
+            if (!box) return;
+            var list = (Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : []).filter(function (t) { return t && paTrainerKey_(t); });
+            list = list.slice().sort(function (a, b) { return String(a.name || a.email).toLowerCase() < String(b.name || b.email).toLowerCase() ? -1 : 1; });
+            var esc = function (x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+            box.innerHTML = list.length ? list.map(function (t) {
+                var k = paTrainerKey_(t), nm = String(t.name || '').trim();
+                return '<label class="paTrainerRow" data-s="' + esc((nm + ' ' + t.email).toLowerCase()) + '" style="display:flex; align-items:center; gap:8px; font-size:12px; padding:3px 0; cursor:pointer;">' +
+                    '<input type="checkbox" class="paTrainerChk" value="' + esc(k) + '" checked onchange="paTrainerSync()"> <span>' + esc(nm || t.email) + (nm ? ' <span style="color:var(--text-muted);">· ' + esc(t.email) + '</span>' : '') + '</span></label>';
+            }).join('') : '<div style="font-size:12px; color:var(--text-muted);">No trainers loaded yet.</div>';
+            var sr = document.getElementById('paTrainerSearch'); if (sr) sr.value = '';
+            paTrainerSync();
+        }
+        function paTrainerToggleAll(on) {
+            document.querySelectorAll('#paTrainerList .paTrainerRow').forEach(function (row) {
+                if (row.style.display === 'none') return;
+                var c = row.querySelector('.paTrainerChk'); if (c) c.checked = !!on;
+            });
+            paTrainerSync();
+        }
+        function paTrainerFilterList() {
+            var q = String((document.getElementById('paTrainerSearch') || {}).value || '').trim().toLowerCase();
+            document.querySelectorAll('#paTrainerList .paTrainerRow').forEach(function (row) {
+                row.style.display = (!q || (row.getAttribute('data-s') || '').indexOf(q) !== -1) ? 'flex' : 'none';
+            });
+        }
+        function paTrainerSync() {
+            var all = document.querySelectorAll('#paTrainerList .paTrainerChk');
+            var on = 0; all.forEach(function (c) { if (c.checked) on++; });
+            var cnt = document.getElementById('paTrainerCount'); if (cnt) cnt.textContent = '(' + on + ' of ' + all.length + ' selected)';
+            var ta = document.getElementById('paTrainerAll'); if (ta) { ta.checked = all.length > 0 && on === all.length; ta.indeterminate = on > 0 && on < all.length; }
+        }
+        function paTrainerSelected_() {
+            var all = document.querySelectorAll('#paTrainerList .paTrainerChk');
+            if (!all.length) return null; // list not shown -> no filter
+            var sel = [];
+            all.forEach(function (c) { if (c.checked) sel.push(c.value); });
+            return sel.length === all.length ? null : sel; // null = all trainers
         }
         function closePlanActualExportModal() {
             var modal = document.getElementById('planActualExportModal');
@@ -8375,6 +8429,7 @@ function mpApprovalCell(slots) {
         function paBuildDaysGap_(monthKeys) {
             var summary = [], lines = [];
             monthKeys.forEach(function (monthKey) {
+                var cctx = null; try { cctx = skComplianceCtx_(monthKey); } catch (eC) { console.warn('compliance ctx', eC); }
                 var mp = (Array.isArray(monthlyPlanDataGlobal) ? monthlyPlanDataGlobal : []).filter(function (r) {
                     return paMonthMatchesCell_(r && (r['MONTH'] != null ? r['MONTH'] : r['Month']), monthKey);
                 });
@@ -8385,6 +8440,7 @@ function mpApprovalCell(slots) {
                     else if (typeof skNorm === 'function') uid = skNorm(r['NS+ USER ID'] || r['EMAIL'] || r['NS+ USER ID / Email'] || '');
                     else uid = String(r['NS+ USER ID'] || r['EMAIL'] || '').trim().toLowerCase();
                     if (!uid) return;
+                    if (window.paSelSet_ && !window.paSelSet_[uid]) return;
                     if (!byUser[uid]) byUser[uid] = { email: String(r['NS+ USER ID'] || r['EMAIL'] || uid), lines: [], pm: 0, bk: { CONTENT: { p: 0, a: 0 }, TRAINING: { p: 0, a: 0 }, TASK: { p: 0, a: 0 }, OTHERS: { p: 0, a: 0 } } };
                     var pair = (typeof sepcoNormalizeCatPair === 'function') ? sepcoNormalizeCatPair(r) : { cat: String(r['CATEGORY'] || '').toUpperCase(), cat2: String(r['CATEGORY 2'] || '') };
                     var bucket = pair.cat || 'OTHERS';
@@ -8441,13 +8497,24 @@ function mpApprovalCell(slots) {
                             if (lineSum > 0) actMins = lineSum;
                         }
                     } catch (eA) {}
+                    var cr = null;
+                    try {
+                        if (cctx) {
+                            var tr = (Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : []).filter(function (t0) { return t0 && (skNorm(t0.email) === uid || skNorm(t0.employeeId) === uid); })[0] || { email: u.email, employeeId: '' };
+                            cr = skComplianceRow_(cctx, tr);
+                        }
+                    } catch (eR) {}
+                    var denomD = cr ? Math.max(0, cr.workDays - cr.leaveN) : 0;
                     var daysLeft = Math.max(0, netMins - actMins);
                     var overstay = Math.max(0, actMins - netMins);
                     var ach = netMins > 0 ? Math.round((Math.min(actMins, netMins) / netMins) * 1000) / 10 : (actMins > 0 ? 100 : 0);
                     summary.push({
                         Month: monthKey, Trainer: paTrainerName_(uid, u.email),
                         'Working Days': (typeof skWorkingDays === 'function') ? skWorkingDays(monthKey) : '',
-                        'Plan Days': paDaysRound_(u.pm), 'Leave / Absent (days)': leaveN, 'Net Plan Days': paDaysRound_(netMins),
+                        'Plan Days': paDaysRound_(u.pm), 'Leave / Absent (days)': leaveN,
+                        'Days with Daily Plan': cr ? cr.planN : '', 'Days without Daily Plan': cr ? Math.max(0, denomD - cr.planN) : '', 'Daily Plan %': cr ? cr.planPct : '',
+                        'Days with Daily Actual': cr ? cr.actN : '', 'Days without Daily Actual': cr ? Math.max(0, denomD - cr.actN) : '', 'Daily Actual %': cr ? cr.actPct : '',
+                        'Net Plan Days': paDaysRound_(netMins),
                         'Actual Days (in plan)': paDaysRound_(actMins), 'Days Short (shortfall)': paDaysRound_(daysLeft),
                         'Overstay Days (actual > net plan)': paDaysRound_(overstay), 'Achievement %': ach,
                         'Not in Plan (days)': paDaysRound_(extraMins),
@@ -8550,6 +8617,42 @@ function mpApprovalCell(slots) {
         // ===== Approved Content List (Plan / Actual export) =====
         // Built from skComputeKpi().approvedItems — the SAME approved files the KPI template counts — so
         // Own Content + Proofread = Total Content here always equals the KPI template / Overview numbers.
+        // Approval date fallback for the Content List: the Daily Actual title is often not identical to the approved file name / plan title, so also look for a
+        // Daily Actual CONTENT row of the same month whose title equals / contains / is contained in the file name or plan title (no loose word-overlap, so WK49 never matches WK50)
+        function skApprDT_(v) {   // approval record date-time -> 'yyyy-MM-dd HH:mm' (Manila)
+            var t = String(v || '').trim(); if (!t) return '';
+            var m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(t);
+            return m ? (m[1] + ' ' + m[2]) : t.substring(0, 10);
+        }
+        function paFindApr_(rows, titles, monthKey) {
+            var ts = (titles || []).map(function (x) { return skNormTitle(x); }).filter(function (x) { return x && x.length >= 6; });
+            if (!ts.length) return null;
+            var best = '';
+            (rows || []).forEach(function (r) {
+                if (!skIsContent(r)) return;
+                var t = skNormTitle(skTitle(r)); if (!t || t.length < 6) return;
+                if (!ts.some(function (x) { return x === t || x.indexOf(t) !== -1 || t.indexOf(x) !== -1; })) return;
+                if (skMonthKey(skRowVal(r, ['Date Submitted', 'Submitted D', 'Submitted Date']) || r['Date Submitted']) !== monthKey) return;
+                var a = skDate(skRowVal(r, ['APPROVAL DATE', 'Approval Date']));
+                if (a && a > best) best = a;
+            });
+            return best ? { apr: best, src: 'Daily Actual (similar title)' } : null;
+        }
+        function paPlanStart_(planRows, titles, monthKey) {   // earliest Daily Plan date of the content title in the plan month
+            var ts = (titles || []).map(function (x) { return skNormTitle(x); }).filter(Boolean), best = '';
+            (planRows || []).forEach(function (r) {
+                if (!skIsContent(r)) return;
+                var t = skNormTitle(skTitle(r)); if (!t || ts.indexOf(t) === -1) return;
+                var d = skDate(skRowVal(r, ['Date Submitted', 'Submitted D', 'Submitted Date']) || r['Date Submitted']);
+                if (!d || skMonthKey(d) !== monthKey) return;
+                if (!best || d < best) best = d;
+            });
+            return best;
+        }
+        function paFirstWorkday_(monthKey) {
+            for (var d = 1; d <= 28; d++) { var ds = monthKey + '-' + String(d).padStart(2, '0'); try { if (rcIsWorkingDay(ds)) return ds; } catch (e) { break; } }
+            return monthKey + '-01';
+        }
         function paBuildApprovedContent_(monthKeys) {
             var summary = [], list = [];
             var trainers = Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : [];
@@ -8573,7 +8676,8 @@ function mpApprovalCell(slots) {
                     var nm = String(name).toUpperCase();
                     var ownN = 0, proofN = 0, revSum = 0, rejN = 0, pendN = 0, nsN = 0;
                     // timeliness per plan title = same rows / verdict as the KPI On Time (Content RCODE + TIM): approval date vs approval deadline
-                    var tlMap = {};
+                    var tlMap = {}, todayT2 = new Date(Date.now() + 8 * 3600000).toISOString().substring(0, 10), actAll = [], planAll = [];
+                    try { var DD = skDailyObjects(); actAll = DD.actualObjs.filter(function (r) { return r._u === userKey; }); planAll = DD.planObjs.filter(function (r) { return r._u === userKey; }); } catch (eA) {}
                     try {
                         var peT = skProdEff(userKey, monthKey, name);
                         var todayT = new Date(Date.now() + 8 * 3600000).toISOString().substring(0, 10);
@@ -8597,16 +8701,53 @@ function mpApprovalCell(slots) {
                         revSum += (it.revs || 0);
                         var tl = tlMap[skNormTitle(it.planTitle || it.file)] || null;
                         var tlv = tl && tl.x && tl.x.v ? tl.x.v : null;
-                        var aprShown = it.aprDate || (tl && tl.x && tl.x.apr) || '';
-                        var noApr = isAp && tlv && !aprShown;   // approved in the system but the Daily Actual has no APPROVAL DATE yet -> cannot judge (KPI On Time does not count it either)
-                        var tlStatus = !tl ? 'No deadline' : (!tlv ? 'No deadline' : (noApr ? 'No approval date' : (tl.st ? tl.st.status : '')));
+                        var aprShown = it.aprDate || (tl && tl.x && tl.x.apr) || '', aprSrc = aprShown ? 'Daily Actual' : '', tlSt = tl ? tl.st : null;
+                        var tlSrc = tlv ? (tlv.src || '') : '';
+                        // 1) approval date for approved files: Daily Actual -> similar Daily Actual title -> approval request upload date (the system keeps no decision date)
+                        if (isAp && !aprShown) {
+                            var fb = paFindApr_(actAll, [it.file, it.planTitle], monthKey);
+                            if (fb) { aprShown = fb.apr; aprSrc = fb.src; }
+                        }
+                        if (isAp && !aprShown && (it.sepcoApproved || it.rtoApproved)) { aprShown = String(it.sepcoApproved || it.rtoApproved).substring(0, 10); aprSrc = it.sepcoApproved ? 'SEPCO approved date (approval record)' : 'RTO approved date (approval record)'; }
+                        if (isAp && !aprShown && it.uploadDate) { aprShown = it.uploadDate; aprSrc = 'Approval request upload date (no APPROVAL DATE in Daily Actual)'; }
+                        // 2) deadline: when the KPI rows have none (or the approval date changed) -> compute it from TIM like the system timeliness (tlContentInfoSk + tlVerdictSk);
+                        //    still no start date -> assume one (Daily Plan date of the title, else 1st working day of the month) so TIM can always be applied
+                        if (!tlv || (aprShown && aprShown !== ((tl && tl.x && tl.x.apr) || ''))) {
+                            try {
+                                var X0 = (typeof SK_EXTRA !== 'undefined' && SK_EXTRA[userKey]) || {};
+                                var nameKey0 = X0.name || skNorm(name);
+                                var apprAll0 = (globalApprovalsData || []).filter(function (a) { return skApprovalIsUser(a, userKey, nameKey0); });
+                                var cands = [it.planTitle, it.file].filter(function (x) { return x; });
+                                var info0 = (tl && tl.x && tl.x.info) ? tl.x.info : null, used0 = cands[0] || '';
+                                for (var ci = 0; ci < cands.length && !(info0 && info0.start); ci++) {
+                                    info0 = tlContentInfoSk(cands[ci], actAll, apprAll0, it.category, monthKey); used0 = cands[ci];
+                                }
+                                if (info0) {
+                                    var days0 = (tl && tl.x && tl.x.days > 0) ? tl.x.days : tlRcodeDurDays(info0.cats);
+                                    if (!(days0 > 0)) days0 = 1;
+                                    var chg0 = (tl && tl.x && tl.x.changed) || tlApprovedDeadlineExact(userKey, nameKey0, used0);
+                                    var planDl0 = chg0 ? '' : tlPlanDeadlineSk(userKey, used0, monthKey);
+                                    var v0 = tlVerdictSk(info0, days0, chg0, aprShown, planDl0), note0 = '';
+                                    if (!v0 && !info0.start) {
+                                        var st0 = paPlanStart_(planAll, cands, monthKey);
+                                        note0 = st0 ? 'TIM (start = Daily Plan date)' : 'TIM (start = 1st working day of month)';
+                                        info0 = Object.assign({}, info0, { start: st0 || paFirstWorkday_(monthKey) });
+                                        v0 = tlVerdictSk(info0, days0, chg0, aprShown, planDl0);
+                                    }
+                                    if (v0) { tlv = v0; tlSrc = note0 || v0.src || 'TIM'; tlSt = tlStatusSk({ v: v0, info: info0, apr: aprShown }, todayT2); }
+                                }
+                            } catch (eF) {}
+                        }
+                        if (!tlv) tlSrc = 'TIM not found';
+                        var noApr = isAp && tlv && !aprShown;
+                        var tlStatus = !tlv ? 'No deadline' : (noApr ? 'No approval date' : (tlSt ? tlSt.status : ''));
                         list.push({
                             Month: monthKey, Trainer: nm, 'Employee ID': empId, '#': idx + 1,
                             'File / Content Title': it.file, Category: it.category, 'Category 2': it.category2,
                             Type: it.type, 'In Monthly Plan': isAp ? (it.inPlan ? 'Yes' : 'No (Plus)') : (it.inPlan ? 'Yes' : 'No'), 'Matched Plan Title': it.planTitle,
                             'Approval Status': it.status,
                             'Upload Date': it.uploadDate, 'First Submitted': it.firstSubmitted, 'Month Coverage': it.coverage,
-                            'Approval Date (Daily Actual)': aprShown, 'Submit Deadline': tlv ? (tlv.submitDeadline || '') : '', 'Approval Deadline': tlv ? (tlv.approvalDeadline || '') : '', 'Timeliness Status': tlStatus, 'Delay Days': (!noApr && tl && tl.st && tl.st.delay > 0) ? tl.st.delay : 0, 'Duration (min)': Math.round(it.mins || 0),
+                                                        'Approval Date': aprShown, 'Submit Deadline': tlv ? (tlv.submitDeadline || '') : '', 'Approval Deadline': tlv ? (tlv.approvalDeadline || '') : '', 'Deadline Source': tlSrc, 'Timeliness Status': tlStatus, 'Delay Days': (!noApr && tlSt && tlSt.delay > 0) ? tlSt.delay : 0, 'Duration (min)': Math.round(it.mins || 0),
                             'SEPCO Rejects': it.sepcoRejects, 'RTO Rejects': it.rtoRejects, 'Revisions Counted': it.revs || 0
                         });
                     });
@@ -8693,6 +8834,7 @@ function mpApprovalCell(slots) {
             var btn = document.getElementById('paExportGoBtn');
             var label = btn ? btn.textContent : '';
             var busy = function (on, txt) { if (btn) { btn.disabled = on; if (txt) btn.textContent = txt; } };
+            var trainersBackup_ = null;
             try {
                 busy(true, 'Preparing…');
                 var mode = 'month';
@@ -8728,29 +8870,43 @@ function mpApprovalCell(slots) {
                 busy(true, 'Loading trainer data…');
                 await paWaitExtras_(20000);
                 busy(true, 'Preparing…');
-                var mpRows = paFilterMonthlyPlan_(monthlyPlanDataGlobal, monthKeys);
+                var selKeys = paTrainerSelected_();
+                if (selKeys && !selKeys.length) { alert('Select at least one trainer.'); return; }
+                if (selKeys) {
+                    var selSet = {}; selKeys.forEach(function (k) { selSet[k] = true; });
+                    window.paSelSet_ = selSet;
+                    trainersBackup_ = specializedTrainersGlobal;
+                    specializedTrainersGlobal = (Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : []).filter(function (t) { return selSet[paTrainerKey_(t)]; });
+                }
+                var byTrainer_ = function (rows) {
+                    if (!selKeys) return rows;
+                    return (rows || []).filter(function (r) { var k = (typeof skPlanUserKey === 'function') ? skPlanUserKey(r) : ''; return !!selSet[k]; });
+                };
+                var mpRows = byTrainer_(paFilterMonthlyPlan_(monthlyPlanDataGlobal, monthKeys));
                 var D = (typeof skDailyObjects === 'function') ? skDailyObjects() : { planObjs: [], actualObjs: [] };
-                var planRows = paFilterDailyObjs_(D.planObjs || [], monthKeys);
-                var actualRows = paFilterDailyObjs_(D.actualObjs || [], monthKeys);
+                var planRows = byTrainer_(paFilterDailyObjs_(D.planObjs || [], monthKeys));
+                var actualRows = byTrainer_(paFilterDailyObjs_(D.actualObjs || [], monthKeys));
                 var gap = paBuildDaysGap_(monthKeys);
                 var timRows = paBuildRcodeTim_(monthKeys);
                 var prodRows = paBuildProdSim_(monthKeys);
                 var apprC = paBuildApprovedContent_(monthKeys);
 
-                var coverLabel = mode === 'year' ? ('Full year ' + year)
+                var coverLabel0_ = mode === 'year' ? ('Full year ' + year)
                     : (mode === 'range' ? (monthKeys[0] + ' → ' + monthKeys[monthKeys.length - 1]) : monthKeys[0]);
+                var coverLabel = coverLabel0_ + (selKeys ? (' · ' + selKeys.length + ' selected trainer(s)') : '');
 
                 var ExcelJS = await skLoadExcelJs_();
                 var wb = new ExcelJS.Workbook();
                 wb.creator = 'Training Portal'; wb.created = new Date();
 
                 paSheetFromArray_(wb, 'Days Gap (Plan vs Actual)', [
-                    'Month','Trainer','Working Days','Plan Days','Leave / Absent (days)','Net Plan Days',
+                    'Month','Trainer','Working Days','Plan Days','Leave / Absent (days)',
+                    'Days with Daily Plan','Days without Daily Plan','Daily Plan %','Days with Daily Actual','Days without Daily Actual','Daily Actual %','Net Plan Days',
                     'Actual Days (in plan)','Days Short (shortfall)','Overstay Days (actual > net plan)','Achievement %',
                     'Not in Plan (days)','CONTENT Plan Days','CONTENT Actual Days','TRAINING Plan Days','TRAINING Actual Days',
                     'TASK Plan Days','TASK Actual Days','OTHERS Plan Days','OTHERS Actual Days',
                     'Plan mins','Actual mins (in plan)','Extra mins (not in plan)'
-                ], gap.summary, { theme: 'summary', title: 'Days Gap — Plan vs Actual', subtitle: 'Coverage: ' + coverLabel + ' · Red = shortfall · Orange = overstay · Green/Amber/Red on Achievement %' });
+                ], gap.summary, { theme: 'summary', title: 'Days Gap — Plan vs Actual', subtitle: 'Coverage: ' + coverLabel + ' · Red = shortfall · Orange = overstay · Green/Amber/Red on Achievement % · Plan Days = planned workload (plan mins ÷ 480) · Days with Daily Plan / Actual = working days the ST really submitted a Daily Plan / Actual (leave excluded, same as Report Compliance) · Days without = (Working Days − Leave) − days with' });
 
                 paSheetFromArray_(wb, 'Plan Lines (Days Left)', [
                     'Month','Trainer','Category','Category 2','Title','Plan Days','Actual Days',
@@ -8785,9 +8941,9 @@ function mpApprovalCell(slots) {
 
                 paSheetFromArray_(wb, 'Content List', [
                     'Month','Trainer','Employee ID','#','File / Content Title','Category','Category 2','Type','In Monthly Plan','Matched Plan Title',
-                    'Approval Status','Upload Date','First Submitted','Month Coverage','Approval Date (Daily Actual)','Submit Deadline','Approval Deadline','Timeliness Status','Delay Days','Duration (min)',
+                    'Approval Status','Upload Date','First Submitted','Month Coverage','Approval Date','Submit Deadline','Approval Deadline','Deadline Source','Timeliness Status','Delay Days','Duration (min)',
                     'SEPCO Rejects','RTO Rejects','Revisions Counted'
-                ], apprC.list, { theme: 'tim', title: 'Content — list (Approved, Rejected, Pending, Not submitted)', subtitle: 'Coverage: ' + coverLabel + ' · Approved rows = counted in the KPI (Own Content + Proofread = Total Content). Rejected / Pending files and plan items with nothing submitted are listed after them. Revisions Counted (sum of all rows) = Revisions in the KPI. Timeliness = approval date vs approval deadline (same as KPI On Time; counted once per plan title). Approved files with no APPROVAL DATE in the Daily Actual show No approval date.' });
+                ], apprC.list, { theme: 'tim', title: 'Content — list (Approved, Rejected, Pending, Not submitted)', subtitle: 'Coverage: ' + coverLabel + ' · Approved rows = counted in the KPI (Own Content + Proofread = Total Content). Rejected / Pending files and plan items with nothing submitted are listed after them. Revisions Counted (sum of all rows) = Revisions in the KPI. Timeliness = approval date vs approval deadline (same as KPI On Time; counted once per plan title). No deadline in the plan = deadline computed from TIM (start date + RCODE/TIM days), same as the system; if there is no start date the Daily Plan date, else the 1st working day of the month, is used (see Deadline Source).' });
 
                 paSheetFromObjects_(wb, 'Monthly Plan', paDecorateMonthlyPlan_(mpRows, monthKeys));
                 paSheetFromObjects_(wb, 'Task Plan', planRows, ['NS+ USER ID','Date Submitted','CATEGORY','CATEGORY 2','TITLE','PLAN [Title]','ACTUAL [Title]','DURATION PER MIN','START TIME','TIME ENDED','REMARKS']);
@@ -8831,6 +8987,8 @@ function mpApprovalCell(slots) {
                 console.error(err);
                 alert('Could not build the Plan/Actual Excel: ' + (err && err.message ? err.message : err));
             } finally {
+                window.paSelSet_ = null;
+                if (trainersBackup_) { specializedTrainersGlobal = trainersBackup_; trainersBackup_ = null; }
                 busy(false, label || 'Download Excel');
             }
         }
