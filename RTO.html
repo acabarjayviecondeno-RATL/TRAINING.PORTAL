@@ -7099,7 +7099,7 @@ function mpApprovalCell(slots) {
             vals.forEach((v, i) => { if (!_has(v)) return; capped += Math.min(v, 1) * effW[i]; uncapped += v * effW[i]; });
             return { gk, extrasLoaded: X.loaded, jobGroup: X.jobGroup, vals, weights: effW, capped, uncapped,
                 noApproved,
-                target: noApproved ? 0 : target, own, proof, total, extraCount, approvedItems: noApproved ? [] : approvedItems, otherItems, targetRaw: target, revisionsRaw: revisions, woRev: noApproved ? 0 : woRev, revisions: noApproved ? 0 : revisions,
+                target: noApproved ? 0 : target, own, proof, total, extraCount, approvedItems: noApproved ? [] : approvedItems, otherItems, monthApprovals, revOf: a => (!noApproved && rejectInKpi(a)) ? apprRevCount(a) : 0, targetRaw: target, revisionsRaw: revisions, woRev: noApproved ? 0 : woRev, revisions: noApproved ? 0 : revisions,
                 onTime: noApproved ? 0 : onTime, pendingApproval: noApproved ? 0 : pendingApproval, errCount,
                 totalMins: noApproved ? 0 : totalMins, woRevMins: noApproved ? 0 : woRevMins, revMins: noApproved ? 0 : revMins, planContentMins, planMins, leaveDays, adjPlan, actMins, dailyPlanMins, dailyActMins,
                 designated: pe.designated, planHit: pe.planHit, extraMins: pe.extraMins, bonusMins: pe.bonusMins, inPlanMins: pe.inMins };
@@ -8746,7 +8746,7 @@ function mpApprovalCell(slots) {
                             'File / Content Title': it.file, Category: it.category, 'Category 2': it.category2,
                             Type: it.type, 'In Monthly Plan': isAp ? (it.inPlan ? 'Yes' : 'No (Plus)') : (it.inPlan ? 'Yes' : 'No'), 'Matched Plan Title': it.planTitle,
                             'Approval Status': it.status,
-                            'Upload Date': it.uploadDate, 'First Submitted': it.firstSubmitted, 'Month Coverage': it.coverage,
+                            'Upload Date': skApprDT_(it.uploadDate), 'First Submitted': skApprDT_(it.firstSubmitted), 'Month Coverage': it.coverage,
                                                         'Approval Date': aprShown, 'Submit Deadline': tlv ? (tlv.submitDeadline || '') : '', 'Approval Deadline': tlv ? (tlv.approvalDeadline || '') : '', 'Deadline Source': tlSrc, 'Timeliness Status': tlStatus, 'Delay Days': (!noApr && tlSt && tlSt.delay > 0) ? tlSt.delay : 0, 'Duration (min)': Math.round(it.mins || 0),
                             'SEPCO Rejects': it.sepcoRejects, 'RTO Rejects': it.rtoRejects, 'Revisions Counted': it.revs || 0
                         });
@@ -8762,6 +8762,51 @@ function mpApprovalCell(slots) {
                 });
             });
             return { summary: summary, list: list };
+        }
+        // ===== Revision Data sheet: ONE row per Month + Trainer + file title (no duplicates) =====
+        function paBuildRevisionData_(monthKeys) {
+            var groups = {}, order = [], seenReq = {}, seenTr = {};
+            var uniq = function (arr, v) { v = String(v || '').trim(); if (v && !/^approved$/i.test(v) && arr.indexOf(v) === -1) arr.push(v); };
+            monthKeys.forEach(function (monthKey) {
+                (Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal : []).forEach(function (t) {
+                    if (!t) return;
+                    var userKey = skNorm(t.email) || skNorm(t.employeeId);
+                    if (!userKey) return;
+                    var did = skNorm(t.employeeId) || userKey;
+                    if (seenTr[monthKey + '|' + did]) return;
+                    seenTr[monthKey + '|' + did] = true;
+                    var name = String(t.name || '').trim() || t.email || userKey, k = null;
+                    try { k = skComputeKpi(userKey, monthKey, name); } catch (e) { console.warn('revision data', userKey, monthKey, e); }
+                    if (!k) return;
+                    (k.monthApprovals || []).forEach(function (a) {
+                        var rto = Number(a.rtoRejects) || 0, sep = Number(a.sepcoRejects) || 0;
+                        if (!(rto + sep > 0) && !/reject/i.test(String(a.status || ''))) return;
+                        var req = String(a.sheetRow || (a.fileName + '|' + a.uploadDate));
+                        if (seenReq[req]) return;   // same approval request is never listed twice
+                        seenReq[req] = true;
+                        var key = monthKey + '|' + did + '|' + (skNormTitle(a.fileName) || req);
+                        var g = groups[key];
+                        if (!g) {
+                            g = groups[key] = { month: monthKey, trainer: String(name).toUpperCase(), empId: String(t.employeeId || '').trim(), n: 0, rto: 0, sep: 0, rev: 0, date: '', last: a, rtoR: [], sepR: [] };
+                            order.push(key);
+                        }
+                        g.n++; g.rto += rto; g.sep += sep;
+                        g.rev += k.revOf(a);
+                        if (String(a.uploadDate || '') >= g.date) { g.date = String(a.uploadDate || ''); g.last = a; }
+                        uniq(g.rtoR, a.rtoRemarks); uniq(g.sepR, a.sepcoRemarks);
+                    });
+                });
+            });
+            return order.map(function (key) {
+                var g = groups[key];
+                return {
+                    Month: g.month, Trainer: g.trainer, 'Employee ID': g.empId,
+                    'File / Content Title': g.last.fileName, Category: g.last.category || '', 'Latest Status': g.last.status || '',
+                    'First Submitted': skApprDT_(g.last.firstSubmitted), 'Latest Upload': skApprDT_(g.date), 'Requests Merged': g.n,
+                    'RTO Rejects': g.rto, 'SEPCO Rejects': g.sep, 'Revisions Counted': g.rev,
+                    'RTO Remarks': g.rtoR.join('; '), 'SEPCO Remarks': g.sepR.join('; ')
+                };
+            });
         }
         // Monthly Plan sheet: approval status of every CONTENT line, taken from the SAME approved files skComputeKpi counts (so it ties to the KPI template)
         function paDecorateMonthlyPlan_(mpRows, monthKeys) {
@@ -8890,6 +8935,7 @@ function mpApprovalCell(slots) {
                 var timRows = paBuildRcodeTim_(monthKeys);
                 var prodRows = paBuildProdSim_(monthKeys);
                 var apprC = paBuildApprovedContent_(monthKeys);
+                var revRows = paBuildRevisionData_(monthKeys);
 
                 var coverLabel0_ = mode === 'year' ? ('Full year ' + year)
                     : (mode === 'range' ? (monthKeys[0] + ' → ' + monthKeys[monthKeys.length - 1]) : monthKeys[0]);
@@ -8945,6 +8991,11 @@ function mpApprovalCell(slots) {
                     'SEPCO Rejects','RTO Rejects','Revisions Counted'
                 ], apprC.list, { theme: 'tim', title: 'Content — list (Approved, Rejected, Pending, Not submitted)', subtitle: 'Coverage: ' + coverLabel + ' · Approved rows = counted in the KPI (Own Content + Proofread = Total Content). Rejected / Pending files and plan items with nothing submitted are listed after them. Revisions Counted (sum of all rows) = Revisions in the KPI. Timeliness = approval date vs approval deadline (same as KPI On Time; counted once per plan title). No deadline in the plan = deadline computed from TIM (start date + RCODE/TIM days), same as the system; if there is no start date the Daily Plan date, else the 1st working day of the month, is used (see Deadline Source).' });
 
+                paSheetFromArray_(wb, 'Revision Data', [
+                    'Month','Trainer','Employee ID','File / Content Title','Category','Latest Status','First Submitted','Latest Upload','Requests Merged',
+                    'RTO Rejects','SEPCO Rejects','Revisions Counted','RTO Remarks','SEPCO Remarks'
+                ], revRows, { theme: 'tim', title: 'Revision Data — rejected / revised files', subtitle: 'Coverage: ' + coverLabel + ' · One row per month, trainer and file title · Includes every file with an RTO or SEPCO reject · Revisions Counted follows the KPI rule (3rd SEPCO reject = 1st revision, plan content only)' });
+
                 paSheetFromObjects_(wb, 'Monthly Plan', paDecorateMonthlyPlan_(mpRows, monthKeys));
                 paSheetFromObjects_(wb, 'Task Plan', planRows, ['NS+ USER ID','Date Submitted','CATEGORY','CATEGORY 2','TITLE','PLAN [Title]','ACTUAL [Title]','DURATION PER MIN','START TIME','TIME ENDED','REMARKS']);
                 paSheetFromObjects_(wb, 'Task Actual', actualRows, ['NS+ USER ID','Date Submitted','CATEGORY','CATEGORY 2','TITLE','PLAN [Title]','ACTUAL [Title]','FORMAT','DURATION PER MIN','START TIME','TIME ENDED','REMARKS']);
@@ -8962,6 +9013,7 @@ function mpApprovalCell(slots) {
                     ['Productivity rows', prodRows.length],
                     ['Content summary rows', apprC.summary.length],
                     ['Content list rows', apprC.list.length],
+                    ['Revision data rows', revRows.length],
                     ['Monthly Plan rows', mpRows.length],
                     ['Task Plan rows', planRows.length],
                     ['Task Actual rows', actualRows.length],
