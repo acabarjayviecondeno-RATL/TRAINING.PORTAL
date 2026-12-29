@@ -2341,10 +2341,10 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                             <tr>
                                 <th rowspan="2" style="text-align:left;">Trainer</th>
                                 <th colspan="2" class="rc-grp">Monthly Plan</th>
-                                <th rowspan="2" class="num">Plan Days</th>
-                                <th rowspan="2" class="num">Actual Days</th>
-                                <th rowspan="2" class="num">Working Days</th>
-                                <th rowspan="2" class="num">Leave / Absent</th>
+                                <th colspan="3" class="rc-grp">Monthly Plan Days</th>
+                                <th colspan="4" class="rc-grp">Task Plan</th>
+                                <th colspan="4" class="rc-grp">Task Actual</th>
+                                <th colspan="3" class="rc-grp">On Time (Task Actual, mins)</th>
                                 <th rowspan="2">SNS Boosting</th>
                                 <th rowspan="2" class="num">SNS Score</th>
                                 <th rowspan="2" class="num">Overall Score</th>
@@ -2353,18 +2353,22 @@ html[data-theme="light"] .sp-toast{background:#fff;color:#0f172a;border-color:rg
                             <tr class="rc-subhead">
                                 <th>Status</th>
                                 <th>Submitted Date</th>
+                                <th>Target</th><th>Actual</th><th>%</th>
+                                <th>Target</th><th>Actual</th><th>%</th><th>Complete (8h)</th>
+                                <th>Target</th><th>Actual</th><th>%</th><th>Complete (8h)</th>
+                                <th>Target Duration</th><th>Actual Duration</th><th>On Time %</th>
                             </tr>
                         </thead>
                         <tbody id="complianceTableBody">
                             <tr>
-                                <td colspan="11" style="color: var(--text-muted); padding: 20px;">Loading…</td>
+                                <td colspan="20" style="color: var(--text-muted); padding: 20px;">Loading…</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
                 <p class="ov-cat-note" style="margin-top:12px;">
                     <strong>Monthly Plan deadline</strong> = last day of the previous month — submitted in the present month = <strong>Late</strong> ·
-                    <strong>Plan Days / Actual Days</strong> = unique submission dates on working days only (Sunday &amp; PH holidays excluded) ·
+                    <strong>Monthly Plan Days</strong>: Target = Working Days, Actual = Duration × Frequency ÷ 480 · <strong>Task Plan / Actual</strong>: Target = Working Days − Leave, Actual = working days with a report · <strong>%</strong> = Actual ÷ Target, capped at 100% · <strong>Complete</strong> = days with at least 8 hours · <strong>On Time</strong> (Task Actual) = Duration (target) vs Start Time to End Time (actual); a task is on time when actual ≤ target ·
                     <strong>Working Days</strong> = Mon–Sat excluding PH holidays · <strong>Leave / Absent</strong> = approved leave days (excluded from % base) ·
                     <strong>SNS Boosting</strong> = TikTok links in the selected month · <strong>SNS Score</strong> = best SCORE% ·
                     <strong>Overall Score</strong> = average of 4 equal parts (25% each): Monthly Plan (100/0) · Plan days% · Actual days% · SNS Score (0 if none) ·
@@ -5891,6 +5895,87 @@ function mpApprovalCell(slots) {
             return out;
         }
 
+        // ======== REPORT QUANTITY (Target vs Actual, complete 8h, on time) — same in SEPCO.html and RTO.html ========
+        var RC_DAY_MINS = 480;       // one complete report day = 8 hours
+
+        /** user -> day -> { mins, rows, auto, emp } for Task Plan / Task Actual (identical rows counted once). */
+        function rcReportDays(rawRows, monthKey) {
+            var map = {};
+            if (!rawRows || !rawRows.length) return map;
+            skRowsToObjects(rawRows).forEach(function (r) {
+                var uid = rcNormKey(skRowVal(r, ['NS+ USER ID', 'NS+ USER ID / Email', 'EMAIL', 'User', 'USER ID']));
+                var d = skDate(skRowVal(r, ['Date Submitted', 'DATE SUBMITTED', 'Submitted D', 'Submitted Date', 'DATE']));
+                if (!uid || !d || skMonthKey(d) !== monthKey || !rcIsWorkingDay(d)) return;
+                var u = map[uid] || (map[uid] = {});
+                var x = u[d] || (u[d] = { mins: 0, rows: 0, auto: 0, dup: 0, seen: {}, tMins: 0, aMins: 0, onTime: 0, timed: 0 });
+                var key = [skTitle(r), skRowVal(r, ['START TIME']), skRowVal(r, ['TIME ENDED', 'End Time'])].join('|').toLowerCase();
+                if (x.seen[key]) { x.dup++; return; }
+                x.seen[key] = true;
+                x.rows++;
+                x.mins += Number(r['DURATION PER MIN']) || 0;
+                if (/^AUTO/i.test(String(skRowVal(r, ['Submission ID'])))) x.auto++;
+                // Timeliness (same rule as the portal KPI): target = Duration (col C), actual = Start Time -> End Time; actual <= target = on time
+                var target = parseFloat(String(skRowVal(r, ['Duration', 'DURATION']) || '').replace(/,/g, ''));
+                var actual = tlActualMins(skRowVal(r, ['START TIME']), skRowVal(r, ['TIME ENDED', 'End Time']));
+                if (target > 0 && !isNaN(actual)) {
+                    x.tMins += target; x.aMins += actual; x.timed++;
+                    if (actual <= target) x.onTime++;
+                }
+            });
+            return map;
+        }
+
+        function rcQtyCtx_(monthKey) {
+            return { monthKey: monthKey, plan: rcReportDays(planDataGlobal, monthKey), actual: rcReportDays(actualDataGlobal, monthKey), cmp: skComplianceCtx_(monthKey) };
+        }
+
+        function rcQtyRow_(ctx, t) {
+            var keys = [rcNormKey(t.email), rcNormKey(t.employeeId)].filter(Boolean);
+            var base = skComplianceRow_(ctx.cmp, t);
+            var leave = {};
+            keys.forEach(function (k) {
+                var X = (typeof SK_EXTRA !== 'undefined' && SK_EXTRA[k]) || null;
+                ((X && X.leaves) || []).forEach(function (l) {
+                    if (String((l && l.status) || 'Approved').toLowerCase() === 'approved') { var d = skDate(l.date); if (d) leave[d] = true; }
+                });
+            });
+            var target = Math.max(0, base.workDays - base.leaveN);
+            function side(kind) {
+                var out = { sent: 0, missing: 0, complete: 0, auto: 0, onTime: 0, timed: 0, tMins: 0, aMins: 0, dup: 0 };
+                var days = {};
+                keys.forEach(function (k) {
+                    var u = ctx[kind][k] || {};
+                    Object.keys(u).forEach(function (d) {
+                        if (leave[d]) return;
+                        var x = u[d], y = days[d] || (days[d] = { mins: 0, rows: 0, auto: 0 });
+                        out.tMins += x.tMins; out.aMins += x.aMins; out.onTime += x.onTime; out.timed += x.timed;
+                        y.mins += x.mins; y.rows += x.rows; y.auto += x.auto; out.dup += x.dup;
+                    });
+                });
+                Object.keys(days).forEach(function (d) {
+                    var x = days[d];
+                    out.sent++;
+                    if (x.mins >= RC_DAY_MINS) out.complete++;
+                    if (x.auto >= x.rows) out.auto++;   // auto-filled day: the ST did not send it
+                });
+                out.missing = Math.max(0, target - out.sent);
+                return out;
+            }
+            var mpMins = 0;
+            (Array.isArray(monthlyPlanDataGlobal) ? monthlyPlanDataGlobal : []).forEach(function (r) {
+                var uid = rcNormKey(sepcoGetVal(r, ['NS+ USER ID', 'NS+ USER ID / Email', 'EMAIL', 'USER ID']));
+                if (keys.indexOf(uid) === -1) return;
+                if (!skMonthMatches(sepcoGetVal(r, ['MONTH', 'Month', 'MONTH YEAR']), ctx.monthKey)) return;
+                mpMins += skPlanDurMins(r) * skPlanFreqNum(r);
+            });
+            var mpDays = Math.round(mpMins / RC_DAY_MINS * 100) / 100;
+            var short = Math.round((base.workDays - mpDays) * 100) / 100;
+            return {
+                target: target, workDays: base.workDays, leave: base.leaveN, plan: side('plan'), actual: side('actual'),
+                mpDays: mpDays, mpResult: mpDays <= 0 ? 'No plan' : (short > 0 ? 'Kulang ' + short : 'Complete')
+            };
+        }
+
         function renderReportCompliance() {
             var tbody = document.getElementById('complianceTableBody');
             var cardsEl = document.getElementById('complianceSummaryCards');
@@ -5898,7 +5983,7 @@ function mpApprovalCell(slots) {
 
             // Ensure SNS data is available (async once, then re-render)
             if (snsBoostingDataGlobal === null && typeof loadSnsBoostingSepco === 'function') {
-                tbody.innerHTML = '<tr><td colspan="10" style="color:var(--text-muted);padding:20px;text-align:center;">Loading SNS Boosting data…</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="21" style="color:var(--text-muted);padding:20px;text-align:center;">Loading SNS Boosting data…</td></tr>';
                 loadSnsBoostingSepco(function () {
                     try { renderReportCompliance(); } catch (e) { console.error(e); }
                 });
@@ -5918,7 +6003,7 @@ function mpApprovalCell(slots) {
 
             var trainers = Array.isArray(specializedTrainersGlobal) ? specializedTrainersGlobal.slice() : [];
             if (!trainers.length) {
-                tbody.innerHTML = '<tr><td colspan="10" style="color:var(--text-muted);padding:20px;text-align:center;">No Specialized Trainers in your scope yet. Data may still be loading…</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="21" style="color:var(--text-muted);padding:20px;text-align:center;">No Specialized Trainers in your scope yet. Data may still be loading…</td></tr>';
                 if (cardsEl) cardsEl.innerHTML = '';
                 return;
             }
@@ -5975,6 +6060,7 @@ function mpApprovalCell(slots) {
             });
 
             var rows = [];
+            var qtyCtx = rcQtyCtx_(monthKey);
             var tot = { all: 0, full: 0, partial: 0, missing: 0, hasMp: 0, hasPlan: 0, hasActual: 0, onLeave: 0, hasSns: 0 };
             // day -> { plan: [names], actual: [names], leave: [names] }
             var dayAgg = {};
@@ -6136,6 +6222,15 @@ function mpApprovalCell(slots) {
                     ? '<span class="' + pctClass(snsInfo.bestScore) + '">' + snsInfo.bestScore + '%</span>'
                     : (hasSns ? '—' : '—');
 
+                var q = rcQtyRow_(qtyCtx, t);
+                var pctCell = function (p) { return '<td class="num"><span class="' + pctClass(p) + '">' + p + '%</span></td>'; };
+                var sideCells = function (x, pct) {
+                    return '<td class="num">' + q.target + (leaveN > 0 ? '<div class="rc-mp-n">' + leaveN + ' leave</div>' : '') + '</td>' +
+                        '<td class="num">' + x.sent + (x.auto ? '<div class="rc-mp-n">' + x.auto + ' auto</div>' : '') + '</td>' +
+                        pctCell(pct) +
+                        '<td class="num">' + x.complete + (x.dup ? '<div class="rc-mp-n">' + x.dup + ' duplicate rows</div>' : '') + '</td>';
+                };
+                var mpPct = q.workDays > 0 ? Math.min(100, Math.round(q.mpDays / q.workDays * 1000) / 10) : 0;
                 rows.push(
                     '<tr>' +
                     '<td style="text-align:left;font-weight:600;">' + escHtmlRc(name) +
@@ -6148,10 +6243,15 @@ function mpApprovalCell(slots) {
                         : '<span class="badge-pending rc-ns">Not yet submitted</span>') +
                     '</div></td>' +
                     '<td class="rc-mp-date">' + (hasMp && mpDate ? escHtmlRc(mpDate) : '—') + '</td>' +
-                    '<td class="num">' + planN + '</td>' +
-                    '<td class="num">' + actN + '</td>' +
-                    '<td class="num">' + workDays + '</td>' +
-                    '<td class="num">' + (leaveN > 0 ? leaveN : '—') + '</td>' +
+                    '<td class="num">' + q.workDays + '</td>' +
+                    '<td class="num">' + q.mpDays + '</td>' +
+                    pctCell(mpPct) +
+                    sideCells(q.plan, planPct) +
+                    sideCells(q.actual, actPct) +
+                    (q.actual.timed
+                        ? '<td class="num">' + q.actual.tMins + '</td><td class="num">' + q.actual.aMins + '</td>' +
+                          '<td class="num">' + (Math.round(q.actual.onTime / q.actual.timed * 1000) / 10) + '%<div class="rc-mp-n">' + q.actual.onTime + ' of ' + q.actual.timed + ' tasks</div></td>'
+                        : '<td class="num">—</td><td class="num">—</td><td class="num">—</td>') +
                     '<td>' + snsCell + '</td>' +
                     '<td class="num">' + snsScoreCell + '</td>' +
                     '<td class="num"><span class="' + pctClass(overallScore) + '">' + overallScore + '%</span></td>' +
@@ -7021,40 +7121,63 @@ function mpApprovalCell(slots) {
             });
 
             r++;   // blank row between tables
-            // ---------- 7) REPORT COMPLIANCE (Overall Score, detailed) ----------
-            banner(r, 1, 16, 'REPORT COMPLIANCE', { fill: GOLD, font: { bold: true }, al: { horizontal: 'center' } });
+            // ---------- 7) REPORT COMPLIANCE (Target / Actual / % in separate columns) ----------
+            // Column U = "Overall Score" — the ST sheet formula reads it.
+            banner(r, 1, 22, 'REPORT COMPLIANCE', { fill: GOLD, font: { bold: true }, al: { horizontal: 'center' } });
             r++;
-            heads(r, ['AGENCY', 'Employee Code', 'GM Name', 'Monthly Plan Status', 'Submitted Date', 'Plan Days', 'Actual Days', 'Working Days', 'Leave / Absent',
-                'Monthly Plan (25%)', 'Plan Days % (25%)', 'Actual Days % (25%)', 'SNS Boosting Submissions', 'SNS Score (25%)', 'Overall Score', 'Status'], 1, TEALHEAD);
-            ws.getRow(r).height = 42;
-            r++;
+            var HEAD2 = { fill: TEAL, font: { color: { argb: 'FFFFFFFF' } }, al: { horizontal: 'center', vertical: 'middle', wrapText: true } };
+            var tall = function (c, label) { put(r, c, label, HEAD2); put(r + 1, c, label, HEAD2); ws.mergeCells(r, c, r + 1, c); };
+            var group = function (c1, label, subs) {
+                for (var i = 0; i < subs.length; i++) { put(r, c1 + i, label, HEAD2); put(r + 1, c1 + i, subs[i], HEAD2); }
+                ws.mergeCells(r, c1, r, c1 + subs.length - 1);
+            };
+            ['AGENCY', 'Employee Code', 'GM Name', 'Monthly Plan Status', 'Submitted Date'].forEach(function (h, i) { tall(i + 1, h); });
+            group(6, 'Monthly Plan Days', ['Target', 'Actual', '%']);
+            group(9, 'Task Plan', ['Target', 'Actual', '%', 'Complete (8h)']);
+            group(13, 'Task Actual', ['Target', 'Actual', '%', 'Complete (8h)']);
+            group(17, 'On Time (Task Actual, mins)', ['Target Duration', 'Actual Duration', 'On Time %']);
+            tall(20, 'SNS Boosting Submissions'); tall(21, 'Overall Score'); tall(22, 'Status');
+            ws.getRow(r).height = 20;
+            ws.getRow(r + 1).height = 30;
+            r += 2;
+            var FIT = { al: { horizontal: 'center', shrinkToFit: true } };
             var PCT = { al: { horizontal: 'center' }, nf: '0.0%' };
             all.forEach(function (m) {
-                var c = m.cmp;
+                var c = m.cmp, q = m.qty;
                 m._c = r;
                 put(r, 1, m.agency, { al: { horizontal: 'left' } });
                 put(r, 2, m.empId, { al: { horizontal: 'left' } });
                 put(r, 3, m.name, { al: { horizontal: 'left' } });
+                for (var c4 = 4; c4 <= 22; c4++) put(r, c4, '', CENTER);
                 if (c) {
-                    put(r, 4, c.mpStatus, CENTER);
+                    put(r, 4, c.mpStatus, FIT);
                     put(r, 5, c.mpDate, CENTER);
-                    put(r, 6, c.planN, CENTER);
-                    put(r, 7, c.actN, CENTER);
-                    put(r, 8, c.workDays, CENTER);
-                    put(r, 9, c.leaveN, CENTER);
-                    put(r, 10, c.mpScore / 100, PCT);
-                    put(r, 11, c.planPct / 100, PCT);
-                    put(r, 12, c.actPct / 100, PCT);
-                    put(r, 13, c.snsCount, CENTER);
-                    put(r, 14, c.snsScore / 100, PCT);
-                    put(r, 15, c.overall / 100, { al: { horizontal: 'center' }, nf: '0.0%', font: { bold: true } });
-                    put(r, 16, c.status, CENTER);
-                } else {
-                    for (var c4 = 4; c4 <= 16; c4++) put(r, c4, '', CENTER);
+                    put(r, 20, c.snsCount, CENTER);
+                    put(r, 21, c.overall / 100, { al: { horizontal: 'center' }, nf: '0.0%', font: { bold: true } });
+                    put(r, 22, c.status, FIT);
+                }
+                if (q && c) {
+                    put(r, 6, q.workDays, CENTER);
+                    put(r, 7, q.mpDays, CENTER);
+                    put(r, 8, q.workDays > 0 ? Math.min(1, q.mpDays / q.workDays) : 0, PCT);
+                    var side = function (c1, s, pct) {
+                        put(r, c1, q.target, CENTER);
+                        put(r, c1 + 1, s.sent, CENTER);
+                        put(r, c1 + 2, pct / 100, PCT);
+                        put(r, c1 + 3, s.complete, CENTER);
+                    };
+                    side(9, q.plan, c.planPct);
+                    side(13, q.actual, c.actPct);
+                    var a = q.actual;
+                    put(r, 17, a.timed ? a.tMins : 'NA', CENTER);
+                    put(r, 18, a.timed ? a.aMins : 'NA', CENTER);
+                    put(r, 19, a.timed ? a.onTime / a.timed : 'NA', PCT);
+                    if (a.timed) ws.getCell(r, 19).note = a.onTime + ' of ' + a.timed + ' tasks on time';
                 }
                 r++;
             });
-            put(r + 1, 1, 'Overall Score = average of 4 equal parts (25% each): Monthly Plan (100 / 0) · Plan Days % · Actual Days % · SNS Score (0 if none). Plan / Actual Days % = unique submission days on working days ÷ (Working Days − Leave / Absent), capped at 100%.', { font: { italic: true, size: 10 }, border: false });
+            put(r + 1, 1, 'Monthly Plan Days: Target = Working Days, Actual = plotted days (Duration × Frequency ÷ 480). Task Plan / Task Actual: Target = Working Days − Leave, Actual = working days with a report. % = Actual ÷ Target, capped at 100%. Complete = days with at least 8 hours. On Time (Task Actual): Target Duration = Duration column, Actual Duration = Start Time to End Time; a task is on time when actual ≤ target; On Time % = on-time tasks ÷ tasks.', { font: { italic: true, size: 10 }, border: false });
+            put(r + 2, 1, 'Overall Score = average of 4 equal parts (25% each): Monthly Plan (100 / 0) · Task Plan % · Task Actual % · SNS Score (0 if none).', { font: { italic: true, size: 10 }, border: false });
             return wb;
         }
 
@@ -7211,7 +7334,7 @@ function mpApprovalCell(slots) {
                     put(r, cCAP, '=' + terms.join('+'), { al: CENTER, nf: PCT1, font: { bold: true } });
                     put(r, cDIFF, '=AE' + r + '-AF' + r, { al: CENTER, nf: PCT1 });
                     put(r, cSUB, '=IF(AF' + r + '>$C$14,AF' + r + '*$D$15,IF(AF' + r + '>$C$13,AF' + r + '*$D$14,IF(AF' + r + '>$C$12,AF' + r + '*$D$13,IF(AF' + r + '>=$B$12,AF' + r + '*$D$12,0))))', { al: CENTER, nf: MONEY });
-                    put(r, cRC, cc ? '=IFERROR(IF(' + S + 'O' + cc + '="","NA",' + S + 'O' + cc + '),0)' : 0, { al: CENTER, nf: PCT1 });
+                    put(r, cRC, cc ? '=IFERROR(IF(' + S + 'U' + cc + '="","NA",' + S + 'U' + cc + '),0)' : 0, { al: CENTER, nf: PCT1 });
                     put(r, cDED, '=IF(AK' + r + '<85%,-20%*AI' + r + ',IF(AK' + r + '<90%,-10%*AI' + r + ',IF(AK' + r + '<95%,-5%*AI' + r + ',0)))', { al: CENTER, nf: MONEY });
                     put(r, cHON, 0, { al: CENTER, nf: MONEY, fill: YELLOW });
                     put(r, cONL, 0, { al: CENTER, nf: MONEY, fill: YELLOW });
@@ -8632,10 +8755,12 @@ function mpApprovalCell(slots) {
                     return true;
                 });
 
+                                var qtyCtx = rcQtyCtx_(monthKey);
                 var cmpCtx = skComplianceCtx_(monthKey);
                 rows.forEach(function (rw) {
                     var tr = byKey[skNorm(rw.key)] || byKey[rw.key] || {};
                     try { rw.cmp = skComplianceRow_(cmpCtx, { email: tr.email || rw.key, employeeId: tr.employeeId || '' }); } catch (ce) { console.warn('compliance', ce); rw.cmp = null; }
+                    try { rw.qty = rcQtyRow_(qtyCtx, { email: tr.email || rw.key, employeeId: tr.employeeId || '' }); } catch (qe) { console.warn('report qty', qe); rw.qty = null; }
                 });
 
                 var parts = monthKey.split('-');
